@@ -13,8 +13,9 @@
   inset: 0;
   display: block;
   width: 100%;
+  /* The part that can be seen. The page never scrolls by itself here, so the bar of a phone never goes away. */
   height: 100%;
-  height: 100lvh;
+  height: 100dvh;
   /* Not quite 1, so Windows never puts the canvas on a screen layer of its own, which can be drawn in the wrong place. */
   opacity: 0.999;
 }
@@ -82,17 +83,51 @@
 .waiting::before {
   animation: turn 3s linear infinite;
 }
-/* Under the golden words. Browsers only allow sound after a touch. */
+/* Under the opening words. Browsers only allow sound after a touch. */
 .hint {
   position: fixed;
   inset: auto 0 max(28px, env(safe-area-inset-bottom));
   margin: 0;
   text-align: center;
-  font: 400 15px/1.4 Georgia, serif;
-  color: rgb(74% 66% 50%);
+  font:
+    400 14px/1.4 Georgia,
+    serif;
+  color: rgb(150 146 138);
   pointer-events: none;
   opacity: 0;
   animation: arrive 1.6s var(--ease-climb) 2s forwards;
+}
+/* There is more: a small sign that goes away with the first scroll. */
+.scroll {
+  position: fixed;
+  inset: auto 0 max(22px, env(safe-area-inset-bottom));
+  margin: 0;
+  text-align: center;
+  font:
+    400 14px/1.4 Georgia,
+    serif;
+  color: rgb(231 226 214);
+  text-shadow:
+    0 0 6px black,
+    0 0 14px black; /* it can stand on the light of his nose */
+  pointer-events: none;
+  opacity: 0;
+  animation: arrive 1.2s var(--ease-climb) 0.4s forwards;
+}
+.scroll::after {
+  content: "";
+  display: block;
+  width: 1px;
+  height: 34px;
+  margin: 10px auto 0;
+  background: linear-gradient(transparent, rgb(231 226 214), transparent) 0 -34px / 1px 34px no-repeat
+    rgb(231 226 214 / 0.18);
+  animation: fall 2.4s var(--ease-climb) infinite;
+}
+@keyframes fall {
+  to {
+    background-position: 0 34px;
+  }
 }
 @keyframes arrive {
   to {
@@ -148,7 +183,8 @@
   .sound:not(.waiting) {
     display: none;
   }
-  .waiting::before {
+  .waiting::before,
+  .scroll::after {
     animation: none;
   }
 }

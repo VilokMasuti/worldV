@@ -12,41 +12,31 @@ import {
   KRISHNA_SCENE,
   LIGHT_SCENE,
   TEN_SCENE,
-  WORDS_LAST,
+  WHEEL_SCENE,
 } from "./timeline";
 import { createLens } from "./objects/lens";
 import { createLayout } from "./layout";
-import { around, follow, mostBehind } from "./scroll/scrollMath";
+import { around, fastestAt, heave, LEAST_PULL, tighten } from "./scroll/scrollMath";
 import { createSky } from "./objects/sky";
 import { createSparks } from "./objects/sparks";
 import { createStatues } from "./objects/statues";
 import { createShared } from "./objects/surface";
 import { createWheel } from "./objects/wheel";
-import { createWords, type Words } from "./objects/words";
 
 const MOST_PIXELS = 8_300_000; // a whole 4K screen
+const TURNS = { mass: 2.2, stiffness: 60, damping: 15 }; // a figure turns like something heavy, and swings back once
 const HAND = { mass: 1, stiffness: 70, damping: 15 }; // a lamp that is carried, not a cursor
-const WORDS_LEAVE = 0.6; // seconds in which the words go when somebody does not want to wait
-const QUIET = 3; // seconds without anything to do before the gold on his forehead calls
-const CALLS = 5.5; // seconds from one call to the next
 // How much faster his eyes open for somebody who already scrolls. They never open in a hurry
 const HURRIED = 1.6;
 
-// The weight of things. They give way when the visitor pulls, and swing back once when he lets go: gold is
-// heavy and its ring is stiff.
-const RING = { mass: 1.7, stiffness: 62, damping: 8 };
-const WHEEL = { mass: 2.4, stiffness: 46, damping: 9 };
+// The weight of things. They give way when the visitor pulls, and swing back once when he lets go: the wheel is heavy
+// and its rings are stiff.
+const RING = { mass: 1.7, stiffness: 62, damping: 14 };
+const WHEEL = { mass: 2.4, stiffness: 46, damping: 15 };
 const SKY = { mass: 2, stiffness: 20, damping: 11 };
-const MOST_SPEED = 3; // seconds of the film in one second. More does not bend anything further
+const MOST_SPEED = 2; // seconds of the film in one second. More does not bend anything further
 
 export type Film = Awaited<ReturnType<typeof createFilm>>;
-
-type Options = {
-  isSmallDevice: boolean;
-  isStill: boolean; // the visitor asked for less motion
-  words: Words[];
-  leave: AbortSignal; // the visitor does not want to wait for the last words
-};
 
 // Without a graphics card the processor has to draw everything. Then it gets much less to draw.
 function hasGraphicsCard() {
@@ -55,7 +45,7 @@ function hasGraphicsCard() {
   return probe !== null;
 }
 
-export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
+export async function createFilm(canvas: HTMLCanvasElement, options: { isSmallDevice: boolean }) {
   const isWeak = !hasGraphicsCard();
   const renderer = new THREE.WebGLRenderer({
     canvas,
@@ -66,7 +56,7 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
   renderer.setClearColor(0x000000, 1);
   const shared = createShared();
   const state = createState();
-  const { timeline, ends, rests } = createTimeline(state);
+  const { timeline, ends, rests, hero } = createTimeline(state);
   const lens = createLens(shared);
   const isSmall = options.isSmallDevice || isWeak;
   const camera = new THREE.Camera();
@@ -89,30 +79,10 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
     return true;
   }
 
-  // The golden words, while everything below is loaded behind them.
-  async function tellWords() {
-    const words = await createWords(shared, options.words);
-    let seconds = 0;
-    let fade = 1;
-    let last = performance.now();
-    while (seconds < options.words.length * WORDS_LAST && fade > 0) {
-      const now = await nextFrame();
-      const passed = Math.min(0.05, Math.max(0, now - last) / 1000);
-      last = now;
-      seconds += passed;
-      if (options.leave.aborted) fade = Math.max(0, fade - passed / WORDS_LEAVE);
-      if (canvas.clientWidth / canvas.clientHeight !== aspect) fit();
-      const blur = words.update(seconds, aspect, fade, options.isStill);
-      lens.draw(renderer, words.scene, camera, blur, 0.5);
-    }
-    words.dispose();
-  }
-
   fit();
-  const told = tellWords();
   const [face, wheel, figures, statues, sparks] = await Promise.all([
     createFace(shared, state, isSmall),
-    createWheel(shared, state),
+    createWheel(shared, state, isSmall),
     createFigures(shared, state, isSmall),
     createStatues(shared, state, isSmall),
     createSparks(shared, state, isSmall),
@@ -125,10 +95,9 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
 
   // Where the film is.
   let time = 0;
-  let speed = 0;
+  let speed = 0; // seconds of the film in one second
   let behind = 0; // seconds of the film that it still has to catch up with the scroll
   let rush = 0; // how far the visitor has scrolled in all. The streams of light run on with it
-  let rested = 0;
   let hasMoved = false;
   let slowFrames = 0;
   let pace = 0;
@@ -140,7 +109,7 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
   const lampX = createSpring(HAND);
   const lampY = createSpring(HAND, 0.62);
   const flame = createSpring({ mass: 1, stiffness: 90, damping: 13 }, 1);
-  const calls = createSpring({ mass: 1, stiffness: 60, damping: 15 });
+  const turns = createSpring(TURNS);
   const ring = createSpring(RING);
   const push = createSpring(WHEEL);
   const pull = createSpring(SKY);
@@ -152,22 +121,15 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
   // Puts everything into its place and gives back where his eyes are. `speed` is how many seconds of the film
   // go by in one second.
   function arrange(seconds: number, speed: number) {
-    const now = shared.uTime.value;
-    const layout = createLayout(aspect, state.away, state.home, state.near);
+    const layout = createLayout(aspect, state.away, state.home, state.near, state.opens);
     const bends = Math.max(-1, Math.min(1, speed / MOST_SPEED));
-    // Without a hand the lamp wanders slowly by itself.
-    const goal = hand ?? {
-      x: Math.min(0.42, aspect * 0.3) * Math.sin(now * 0.31 - 0.6),
-      y: 0.58 + 0.1 * Math.sin(now * 0.23),
-    };
-    const strength =
-      flame.move(isPressed ? 1.9 : 1, seconds) * (0.96 + 0.04 * Math.sin(now * 5.1) * Math.sin(now * 2.3));
+    // Without a hand the lamp stands still, so his face is as calm as a photo.
+    const goal = hand ?? { x: -0.12, y: 0.6 };
+    const strength = flame.move(isPressed ? 1.9 : 1, seconds);
     shared.uDark.value = state.dark;
     shared.uLamp.value.set(lampX.move(goal.x, seconds), lampY.move(goal.y, seconds), state.lamp * strength);
-    const since = (rested - QUIET) % CALLS;
-    const call = hasMoved || rested < QUIET ? 0 : Math.sin(Math.PI * Math.min(1, since / 2.4)) ** 2;
-    const eyes = face.update(aspect, seconds, calls.move(call, seconds));
-    const crowd = figures.update(layout);
+    const eyes = face.update(aspect, seconds, hand);
+    const crowd = figures.update(layout, turns.move((hand?.x ?? 0) * 1.1 + bends * 0.7, seconds));
     wheel.update(layout, seconds, push.move(bends * 0.42, seconds), crowd);
     statues.update(layout, ring.move(bends * 0.1, seconds));
     sparks.update(layout, bodies, aspect, rush);
@@ -208,7 +170,7 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
   }
 
   // The graphics card prepares a thing when it is drawn for the first time, and that takes a moment. Here it
-  // happens piece by piece behind the words, where nobody can see it.
+  // happens piece by piece behind the opening words, where nobody can see it.
   async function warmUp() {
     await lens.compile(renderer, scene, camera);
     const values = things.flatMap(({ material }) =>
@@ -220,7 +182,15 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
         renderer.initTexture(value);
       }
     const [awake, ten, krishna] = [0, FIRST_OF_TEN, KRISHNA_SCENE].map((scene) => ends[scene]);
-    for (const second of [awake, ten, krishna, ends[TEN_SCENE] - 4, ends[LIGHT_SCENE], 0]) {
+    for (const second of [
+      awake,
+      ten,
+      krishna,
+      ends[TEN_SCENE] - 4,
+      ends[LIGHT_SCENE],
+      ends[WHEEL_SCENE],
+      0,
+    ]) {
       await nextFrame();
       timeline.time(second);
       arrange(0, 0);
@@ -229,7 +199,6 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
   }
 
   await warmUp();
-  await told;
 
   return {
     ends,
@@ -238,6 +207,8 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
     showAt,
     state,
     isAwake: () => time >= ends[0],
+    // His eyes are open and the visitor has not scrolled yet.
+    isWaiting: () => time >= ends[0] && !hasMoved,
     get time() {
       return time;
     },
@@ -252,7 +223,9 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
       behind = 0;
     },
     // One picture. `scrolled` is how many seconds of the film the visitor has scrolled since the last one.
-    frame(passed: number, scrolled: number, isHurried: boolean) {
+    // `isPulled` is while the visitor has the rope in his hand.
+    frame(passed: number, scrolled: number, hand: { isHurried: boolean; isPulled: boolean }) {
+      const { isHurried, isPulled } = hand;
       const seconds = Math.min(0.05, passed);
       const isOpening = time < ends[0];
       let moved = 0; // seconds of the film in this picture
@@ -260,17 +233,19 @@ export async function createFilm(canvas: HTMLCanvasElement, options: Options) {
       shared.uTime.value += seconds;
       // In the beginning his eyes open by themselves. From then on the scroll holds the film in its hand.
       if (isOpening) time = Math.min(ends[0], time + seconds * (isHurried ? HURRIED : 1));
-      else {
-        behind = mostBehind(behind + scrolled);
-        moved = follow(behind, seconds);
+      else if (seconds) {
+        behind = isPulled ? tighten(behind, scrolled) : behind + scrolled;
+        speed = heave(speed, behind, isPulled ? 0 : scrolled / seconds, seconds, fastestAt(time, hero));
+        // The last bit of the way, or it would never quite arrive
+        const isThere = !scrolled && Math.abs(behind) < 0.0005 && Math.abs(speed) < 0.005;
+        moved = isThere ? behind : speed * seconds;
+        if (isThere) speed = 0;
         behind -= moved;
         time = around(time + moved, ends);
       }
       rush += moved * 0.8;
-      rested = isOpening || moved ? 0 : rested + seconds;
-      hasMoved ||= moved !== 0;
+      hasMoved ||= Math.abs(rush) > LEAST_PULL;
       timeline.time(time);
-      speed = seconds ? moved / seconds : 0;
       draw(seconds, speed);
     },
     // Where the hand of the visitor is: x from the middle, y from the bottom, in screen heights.

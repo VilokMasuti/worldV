@@ -1,0 +1,91 @@
+.words {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0 24px;
+  overflow: hidden;
+  cursor: pointer; /* an iPhone only sends a click for a tap on something that looks clickable */
+  -webkit-tap-highlight-color: transparent;
+  transition: opacity 700ms var(--ease-climb);
+}
+.words[data-leaving="true"] {
+  opacity: 0;
+}
+
+.words p {
+  --begins: calc(0.4s + var(--turn) * 5s);
+  position: relative;
+  grid-area: 1 / 1;
+  margin: 0;
+  text-align: center;
+  text-wrap: balance;
+  font-size: clamp(18px, 1.9vw, 36px);
+  font-weight: 300;
+  font-stretch: 125%;
+  line-height: 1.75;
+  opacity: 0;
+  animation: stay 5s var(--begins) both;
+}
+.words p:lang(en) {
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+}
+@keyframes stay {
+  0% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  68% {
+    opacity: 1;
+    filter: blur(0);
+    animation-timing-function: cubic-bezier(0.45, 0, 0.7, 0.8);
+  }
+  100% {
+    opacity: 0;
+    filter: blur(7px);
+  }
+}
+
+/* The letters are cut out of a picture of his tilak. The mask is four times as wide as they are, and its soft
+   edge uncovers them slowly from the left to the right. */
+.gold {
+  display: block;
+  padding: 0.4em; /* the gold ends at this box, and some letters reach far down */
+  color: transparent;
+  background: url("/krishna/tilak-gold.webp") 0 50% / 190% 170%;
+  background-clip: text;
+  mask: linear-gradient(90deg, black 66%, transparent 74%) 100% 0 / 400% 100% no-repeat;
+  animation:
+    uncover 2.7s var(--begins) cubic-bezier(0.4, 0.1, 0.4, 1) both,
+    flow 5s var(--begins) linear both;
+}
+.gold span {
+  display: block;
+}
+@keyframes uncover {
+  to {
+    mask-position: 50% 0;
+  }
+}
+@keyframes flow {
+  to {
+    background-position: 38% 50%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .words p {
+    animation-name: fade;
+  }
+  .gold {
+    mask: none;
+    animation: none;
+  }
+  @keyframes fade {
+    30%,
+    70% {
+      opacity: 1;
+    }
+  }
+}

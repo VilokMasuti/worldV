@@ -1,13 +1,14 @@
 import Lenis from "lenis";
 import type { Film } from "../createFilm";
-import { glide, nextRest, SCREEN_PER_SECOND } from "./scrollMath";
+import { glide, LEAST_PULL, nextRest, SCREEN_PER_SECOND } from "./scrollMath";
 
 // Lets the scroll of the page move the film. The page is a circle: below its end it begins again, and both
 // ends show the same picture.
 // Whoever lets go in the middle of something is carried on to the next picture that is made to be looked at.
 
 const LETS_GO = 130; // milliseconds after the last scroll until the film carries itself on
-const KEY_SPEED = 1.6; // seconds of the film in one second. A key has no speed of its own, so it gives a push
+const KEY_SPEED = 1.2; // seconds of the film in one second. A key has no speed of its own, so it gives a push
+const FURTHEST = 0.12; // the part of the circle that one throw can go
 const KEYS: Record<string, number> = {
   ArrowDown: 1,
   PageDown: 1,
@@ -30,6 +31,7 @@ export function createScrollDriver(film: Film, scrollArea: HTMLElement) {
   let isHeld = false; // a finger that rests on the screen holds the film
   let isCarried = true; // the scroll is on its way to a picture, or rests on one
   let goal = 0; // that picture, as a share of the circle
+  let restedAt: number | undefined; // where the film stood when a finger began to pull it
   let touchedAt = 0;
   let lastTime = 0;
   let lastShare = 0;
@@ -39,7 +41,7 @@ export function createScrollDriver(film: Film, scrollArea: HTMLElement) {
     infinite: true,
     syncTouch: true,
     lerp: 0.11,
-    touchMultiplier: 1.35,
+    touchMultiplier: 0.9,
     virtualScroll: ({ event }) => {
       const isPinch = "touches" in event && event.touches.length > 1;
       const isZoom = "ctrlKey" in event && event.ctrlKey;
@@ -75,7 +77,7 @@ export function createScrollDriver(film: Film, scrollArea: HTMLElement) {
     const isTurning = isNextKey && wanted * towards < 0;
 
     // A throw is never stopped too early, and never goes further than the short way around the circle.
-    const reach = isTurning ? 0 : Math.min(0.38, Math.max(wanted * towards, (speed * 0.2) / length));
+    const reach = isTurning ? 0 : Math.min(FURTHEST, Math.max(wanted * towards, (speed * 0.2) / length));
     goal = nextRest(here + reach * towards, towards, film.rests);
     isCarried = true;
     meetFilm();
@@ -83,8 +85,23 @@ export function createScrollDriver(film: Film, scrollArea: HTMLElement) {
     lenis.scrollTo(goal * lenis.limit, { duration: seconds, easing });
   }
 
-  lenis.on("virtual-scroll", ({ deltaY }) => {
+  // A finger that hardly pulls does not move something this heavy.
+  function rollBack() {
+    if (restedAt === undefined) return false;
+    const here = filmShare();
+    const coming = (lenis.targetScroll - lenis.animatedScroll) / lenis.limit + film.behind / length;
+    if (Math.abs(shortWay(here - restedAt) + coming) * length > LEAST_PULL) return false;
+    goal = here + shortWay(restedAt - here);
+    isCarried = true;
+    meetFilm();
+    const { seconds, easing } = glide(Math.abs(goal - here) * length, 0);
+    lenis.scrollTo(goal * lenis.limit, { duration: seconds, easing });
+    return true;
+  }
+
+  lenis.on("virtual-scroll", ({ deltaY, event }) => {
     if (!deltaY || !film.isAwake()) return;
+    if (isCarried) restedAt = event.type.startsWith("touch") && !isGliding() ? filmShare() : undefined;
     direction = Math.sign(deltaY);
     touchedAt = performance.now();
     isCarried = false;
@@ -108,7 +125,8 @@ export function createScrollDriver(film: Film, scrollArea: HTMLElement) {
     if (isGliding()) isCarried = false; // the touch stops the glide, so it has to go on afterwards
   }
 
-  function onRelease() {
+  function onRelease(event: TouchEvent) {
+    if (event.touches.length) return; // another finger still holds the film
     isHeld = false;
     touchedAt = performance.now();
   }
@@ -134,12 +152,13 @@ export function createScrollDriver(film: Film, scrollArea: HTMLElement) {
         lenis.resize();
         if (film.isAwake()) meetFilm();
       }
-      if (!isCarried && !isHeld && performance.now() - touchedAt > LETS_GO) carryOn(direction);
+      const hasLetGo = !isCarried && !isHeld && performance.now() - touchedAt > LETS_GO;
+      if (hasLetGo && !rollBack()) carryOn(direction);
       lenis.raf(time * 1000);
 
       const share = scrollShare();
       const scrolled = shortWay(share - lastShare) * length;
-      film.frame(lastTime ? time - lastTime : 0, scrolled, isHurried);
+      film.frame(lastTime ? time - lastTime : 0, scrolled, { isHurried, isPulled: !isCarried });
       lastTime = time;
       lastShare = share;
     },

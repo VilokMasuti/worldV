@@ -31,12 +31,32 @@ export const COMMON = /* glsl */ `
     return WARM * uLamp.z * max(dot(surface, to / sqrt(away)), 0.0) / (1.0 + 9.0 * away);
   }`;
 
-// Polished gold: one soft window of light, and the small bright flash that metal shows inside of it. The
-// wheel and the ten are made of it.
+// Polished metal: one soft window of light, and the small bright flash that metal shows inside of it. The
+// wheel is made of it, and the light on the ten uses it too.
 export const METAL = /* glsl */ `
   float window(vec3 mirror, vec3 from, float sharp, float polish) {
     float off = dot(mirror, normalize(from)) - 1.0;
     return exp(off * sharp) + 2.6 * polish * exp(off * sharp * 9.0);
+  }`;
+
+// How bright one of the ten is at a place of his picture, compared with the places around it: near ones for his
+// eyes, far ones for his arms. So his face can be read, also a dark one. It needs onSheet() and uColour.
+export const READABLE = /* glsl */ `
+  uniform vec2 uFace;
+  // A blurred picture must not reach over into the one beside it on the sheet
+  float brightAt(vec2 at, float level) {
+    float room = min(0.4, 0.5 * exp2(level) / (float(textureSize(uColour, 0).x) * uCell.z));
+    return brightness(textureLod(uColour, onSheet(clamp(at, room, 1.0 - room)), level).rgb);
+  }
+  float faceAt(vec2 at) {
+    vec2 to = (at - uFace) * vec2(0.625, 1.0);
+    return exp(-dot(to, to) / 0.0055);
+  }
+  float formOf(vec2 at, float blur) {
+    float wide = log2(float(textureSize(uColour, 0).x) * uCell.z / 800.0), here = brightAt(at, blur);
+    float body = here / (0.5 * brightAt(at, 4.4 + wide) + 0.5 * brightAt(at, 6.4 + wide) + 0.05) * 0.50;
+    float face = here / (brightAt(at, 3.6 + wide) + 0.03) * 0.60; // his face is only compared with itself
+    return clamp(mix(body, face, faceAt(at)), 0.0, 1.0);
   }`;
 
 // A flat picture at a place on the screen, in screen heights. `uPlace` is its middle and its size.

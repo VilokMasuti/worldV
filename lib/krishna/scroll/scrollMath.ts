@@ -1,13 +1,18 @@
 // How the scroll moves the film. The page is a circle, and every place on it is one second of the film.
-// The film follows the scroll at once. When the visitor lets go, the scroll carries itself on to the next
-// picture that is made to be looked at.
+// The visitor pulls the film like a heavy wheel on a rope. When he lets go, the scroll carries itself on to
+// the next picture that is made to be looked at.
 
 // Hundredths of a screen height that the visitor scrolls for one second of the film
-export const SCREEN_PER_SECOND = 18;
-const FASTEST = 4; // seconds of the film in one second, for somebody who throws the page
-const CALM = 1; // it carries itself on in the film's own time
+export const SCREEN_PER_SECOND = 26;
+const FASTEST = 2.6; // seconds of the film in one second, for somebody who throws the page
+const HERO_SPEED = 0.8; // while Krishna opens his eyes nobody can hurry him
+const ROPE = 1.5; // seconds of the film that the rope can stretch. Then it is tight
+const PULLS = 4; // how stiff the rope is, against the weight of the wheel
+// Seconds of the film. After a smaller pull with a finger the wheel rolls back
+export const LEAST_PULL = 0.3;
+const CALM = 1.15; // it carries itself on a little slower than the film's own time
 const SHORTEST = 1.1;
-const LONGEST = 8; // seconds
+const LONGEST = 10; // seconds
 
 // The next place of rest, in shares of the circle. It can be larger than 1 or below 0, which is the next or
 // the last time around.
@@ -36,11 +41,27 @@ export function glide(far: number, speed: number) {
   };
 }
 
-// How far the film moves in one picture, when it still has to catch up `behind` seconds with the scroll.
-export const follow = (behind: number, seconds: number) =>
-  Math.max(-FASTEST * seconds, Math.min(FASTEST * seconds, behind));
-// More than this is forgotten. So the film turns around at once when the hand does, also after a hard throw.
-export const mostBehind = (behind: number) => Math.max(-6, Math.min(6, behind));
+// The rope between the hand and the wheel. The tighter it is, the less a further pull does. Pulling the other
+// way loosens it at once.
+export function tighten(behind: number, pulled: number) {
+  const isTightening = behind * pulled > 0;
+  const gives = isTightening ? Math.max(0, 1 - Math.abs(behind) / ROPE) : 1;
+  const longest = Math.max(ROPE, Math.abs(behind));
+  return Math.max(-longest, Math.min(longest, behind + pulled * gives));
+}
+
+// The new speed of the film, in seconds of the film in one second. The rope pulls it `behind` seconds
+// further, and its weight has to get going first. `wanted` is the speed of a scroll that carries itself on.
+export function heave(speed: number, behind: number, wanted: number, seconds: number, fastest: number) {
+  const next = speed + (PULLS * PULLS * behind + 2 * PULLS * (wanted - speed)) * seconds;
+  return Math.max(-fastest, Math.min(fastest, next));
+}
+
+// It slows down softly before Krishna opens his eyes, and is free again after it.
+export function fastestAt(time: number, hero: { from: number; to: number }) {
+  const outside = Math.max(hero.from - time, time - hero.to, 0);
+  return HERO_SPEED + (FASTEST - HERO_SPEED) * Math.min(1, outside);
+}
 
 // After its last second the film goes on with its first awake one, and the other way around.
 export function around(time: number, ends: number[]) {

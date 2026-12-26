@@ -1,4 +1,4 @@
-// The film is prepared behind the golden words. Long work is cut into short pieces, or the words would stand
+// The film is prepared behind the opening words. Long work is cut into short pieces, or the words would stand
 // still while it runs.
 
 const MOST_WORK = 6; // milliseconds in one picture

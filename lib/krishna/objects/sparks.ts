@@ -1,12 +1,11 @@
 import * as THREE from "three";
-import type { State } from "../timeline";
-import { AVATAR_SHAPE, type Layout } from "../layout";
+import { lifeOf, type State } from "../timeline";
+import { AVATAR_SHAPE, isMirrored, type Layout } from "../layout";
 import { breathe } from "../breathe";
-import { isMirrored } from "./statues";
 import type { Shared } from "./surface";
 
-// The gold while it is on its way: thrown off by the turning wheel to the ten, and later from the ten into
-// his heart.
+// The light while it is on its way: thrown off by the turning wheel to the ten, and later from the ten into
+// his heart. Before that they weave the one who stands alone in the wheel.
 // Every spark has one place in the body of one of the ten. Where it is just now follows from the film and the
 // time alone, so it can also run backwards.
 
@@ -29,7 +28,11 @@ export async function createSparks(shared: Shared, state: State, isSmallDevice: 
   const uniforms = {
     ...shared,
     uPlaces: { value: Array.from({ length: 10 }, () => new THREE.Vector4()) },
+    uLeans: { value: Array<number>(10).fill(0) },
     uWheel: { value: new THREE.Vector2() },
+    uAlone: { value: new THREE.Vector4() },
+    uOut: { value: 0 },
+    uWay: { value: 1 },
     uHeart: { value: 0 },
     uUnit: { value: 1 },
     uEach: { value: each },
@@ -39,7 +42,6 @@ export async function createSparks(shared: Shared, state: State, isSmallDevice: 
     uLoose: { value: 0 },
     uDrained: { value: 0 },
     uBlow: { value: 0 },
-    uHurry: { value: 0 },
     uRush: { value: 0 },
   };
   const points = new THREE.Points(
@@ -58,7 +60,7 @@ export async function createSparks(shared: Shared, state: State, isSmallDevice: 
     }),
   );
   points.frustumCulled = false;
-  points.renderOrder = 4; // in front of the wheel and the ten, behind Krishna
+  points.renderOrder = 13.5; // in front of the wheel and the ten, behind Krishna
 
   return {
     points,
@@ -66,13 +68,9 @@ export async function createSparks(shared: Shared, state: State, isSmallDevice: 
     // nothing jumps when he stops.
     update(layout: Layout, bodies: THREE.Vector4[], aspect: number, rush: number) {
       bodies.forEach((body, i) =>
-        uniforms.uPlaces.value[i].set(
-          body.x,
-          body.y,
-          layout.tenHeight * AVATAR_SHAPE * (isMirrored(i) ? -1 : 1),
-          layout.tenHeight,
-        ),
+        uniforms.uPlaces.value[i].set(body.x, body.y, body.z * (isMirrored(i) ? -1 : 1), body.w),
       );
+      uniforms.uLeans.value = layout.ten.map(({ lean }) => lean);
       uniforms.uWheel.value.set(layout.wheel.y, layout.wheel.radius);
       uniforms.uHeart.value = layout.heart;
       uniforms.uUnit.value = layout.unit;
@@ -83,7 +81,15 @@ export async function createSparks(shared: Shared, state: State, isSmallDevice: 
       uniforms.uDrained.value = state.drained;
       uniforms.uBlow.value = state.blow;
       uniforms.uRush.value = rush;
-      points.visible = (state.thrown > 0 && state.thrown < 1) || (state.loose > 0 && state.drained < 1);
+      const life = lifeOf(state.turn);
+      const isAlone = life.out > 0;
+      const size = isAlone ? layout.alone : 0;
+      uniforms.uAlone.value.set(0, layout.wheel.y, size * AVATAR_SHAPE, size);
+      uniforms.uOut.value = life.out;
+      uniforms.uWay.value = life.isLeaving ? -1 : 1; // they go on in the direction in which the wheel turns
+      geometry.setDrawRange(isAlone ? life.avatar * each : 0, isAlone ? each : count);
+      points.visible =
+        isAlone || (state.thrown > 0 && state.thrown < 1) || (state.loose > 0 && state.drained < 1);
     },
   };
 }
@@ -105,7 +111,7 @@ async function findHomes(each: number) {
     const left = (avatar % 5) * wide;
     const top = avatar < 5 ? 0 : high;
     let tries = 0;
-    for (let i = 0; i < each; ) {
+    for (let i = 0; i < each;) {
       if (++tries % 5000 === 0) await breathe();
       const x = Math.random();
       const y = Math.random();
@@ -118,7 +124,10 @@ async function findHomes(each: number) {
 
 const FLIES = /* glsl */ `
   uniform vec4 uPlaces[10];
+  uniform float uLeans[10];
+  uniform vec4 uAlone;
   uniform vec2 uScreen, uWheel;
+  uniform float uOut, uWay;
   uniform float uTime, uHeart, uUnit, uEach, uIsTall, uThrown, uFeed, uLoose, uDrained, uBlow, uRush;
   attribute vec4 aLuck;
   varying vec3 vLight;
@@ -130,15 +139,35 @@ const FLIES = /* glsl */ `
   }
   void main() {
     int who = int(position.z + 0.5);
-    vec4 place = uPlaces[who];
-    vec2 heart = vec2(0.0, uHeart), home = place.xy + (position.xy - 0.5) * place.zw, at;
+    bool isAlone = uAlone.w > 0.0;
+    vec4 place = isAlone ? uAlone : uPlaces[who];
+    vec2 inBody = (position.xy - 0.5) * place.zw;
+    float leans = isAlone ? 0.0 : uLeans[who], c = cos(leans), s = sin(leans);
+    vec2 heart = vec2(0.0, uHeart), home = place.xy + vec2(inBody.x * c - inBody.y * s, inBody.x * s + inBody.y * c), at;
     // Most sparks are quiet and a few are bright. That is what sparkles.
     float sparkle = 0.30 + aLuck.w * aLuck.w
       + (aLuck.w > 0.985 ? 6.0 * (0.55 + 0.45 * sin(uTime * mix(1.5, 4.0, aLuck.z) + aLuck.x * 40.0)) : 0.0);
     float shines = 1.0, size = 1.0;
     vec3 colour;
 
-    if (uLoose <= 0.0) {
+    if (isAlone) {
+      // The wheel gives him its grains. Each one is heavy: it runs along with the wheel, goes a little over its
+      // place in his body and swings back into it.
+      float share = clamp((uOut - aLuck.x * 0.45) / 0.55, 0.0, 1.0);
+      if (share <= 0.0) { nowhere(); return; }
+      // The same swing as springEase(0.3), and it ends exactly in its place
+      float lands = (1.0 - exp(-7.0 * share) * (cos(7.14 * share) + 0.98 * sin(7.14 * share))) / 0.99873;
+      vec2 middle = vec2(0.0, uWheel.x), to = home - middle;
+      float along = atan(to.x, to.y) - (1.0 - lands) * uWay * mix(0.7, 1.7, aLuck.z);
+      at = middle + vec2(sin(along), cos(along)) * mix(uWheel.y * mix(0.45, 0.98, aLuck.y), length(to), lands);
+      at += 0.0016 * place.w * vec2(sin(uTime * 0.9 + aLuck.x * 60.0), cos(uTime * 0.8 + aLuck.y * 60.0));
+      float isHome = smoothstep(0.75, 1.0, share);
+      shines = smoothstep(0.0, 0.12, share);
+      colour = mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.62, 0.22), smoothstep(0.1, 0.7, share)) * 0.9;
+      float burns = 0.5 + 0.5 * sin(uTime * mix(1.2, 3.4, aLuck.z) + aLuck.x * 90.0);
+      sparkle = mix(aLuck.w > 0.80 ? 2.4 : 0.16, aLuck.w > 0.94 ? 3.0 * burns * burns : 0.03, isHome);
+      size = mix(1.0, 1.35, aLuck.y);
+    } else if (uLoose <= 0.0) {
       // Thrown: the blades let go of their gold first. It leaves the wheel in the direction in which the
       // wheel turns, and swings out to one of the ten.
       float when = aLuck.x * 0.50 + aLuck.z * 0.06, share = clamp((uThrown - when) / 0.44, 0.0, 1.0);
@@ -153,7 +182,7 @@ const FLIES = /* glsl */ `
       float along = goal - behind, out_ = mix(radius, far, share * share * (3.0 - 2.0 * share));
       at = middle + vec2(sin(along), cos(along)) * out_;
       shines = smoothstep(0.0, 0.10, share) * (1.0 - smoothstep(0.88, 1.0, share));
-      colour = mix(vec3(1.0, 0.66, 0.26), vec3(1.0, 0.46, 0.13), share) * 0.80;
+      colour = mix(vec3(0.86, 0.91, 1.0), vec3(1.0, 0.50, 0.15), smoothstep(0.0, 0.6, share)) * 0.80;
       // Few and bright, or it would look like smoke
       sparkle = aLuck.w > 0.82 ? 5.0 * (0.6 + 0.4 * sin(uTime * 5.0 + aLuck.z * 40.0)) : 0.09;
       size = mix(0.9, 1.25, aLuck.y);
@@ -161,7 +190,7 @@ const FLIES = /* glsl */ `
       // Home: what has come loose runs in threads into his heart, again and again. The nearer it is, the
       // faster it is drawn in, like something that falls.
       float line = mix(-0.30, 1.10, uLoose),
-        loose = smoothstep(line + 0.16, line - 0.20, position.y + (aLuck.z - 0.5) * 0.18);
+        loose = 1.0 - smoothstep(line - 0.20, line + 0.16, position.y + (aLuck.z - 0.5) * 0.18);
       if (loose <= 0.0) { nowhere(); return; }
       float thread = floor(aLuck.x * 190.0) + float(who) * 197.0, a = dice(thread), b = dice(thread + 200.0);
       float cycle = fract(aLuck.y + (uTime + uRush) * mix(0.070, 0.115, aLuck.z)),

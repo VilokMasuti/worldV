@@ -9,7 +9,8 @@ import { COMMON, createPicture, loadPicture, WHOLE_SCREEN, type Shared } from ".
 // A plain fade between them would look like a ghost. So the edge of the upper lid really travels from one
 // line to the other,
 // pulls the skin above it along, carries its lashes, and uncovers the eye.
-// The lamp in the visitor's hand lights his skin, and he sees it: his eyes follow it, and it shines in them.
+// The lamp in the visitor's hand lights his skin, and he sees it: his eyes follow the mouse. Without one they
+// stand still.
 
 const POINTS = 256; // on every line
 const SHAPE = 16 / 9; // of the pictures
@@ -52,7 +53,7 @@ function drawLines() {
 }
 
 // Eyes that find something and rest on it, without swinging
-const LOOK = { mass: 1, stiffness: 60, damping: 15 };
+const LOOK = { mass: 1, stiffness: 42, damping: 14 };
 
 export async function createFace(shared: Shared, state: State, isSmallDevice: boolean) {
   const small = isSmallDevice ? "-small" : "";
@@ -68,11 +69,11 @@ export async function createFace(shared: Shared, state: State, isSmallDevice: bo
     uLines: { value: lines },
     uPlace: { value: new THREE.Vector2() },
     uLook: { value: new THREE.Vector2() },
+    uTilak: { value: 1 },
     uLids: { value: 0 },
     uFace: { value: 0 },
     uGaze: { value: 0 },
     uNear: { value: 0 },
-    uCall: { value: 0 },
   };
   const mesh = createPicture(
     uniforms,
@@ -81,7 +82,7 @@ export async function createFace(shared: Shared, state: State, isSmallDevice: bo
     ${COMMON}
     uniform sampler2D uOpen, uClosed, uForm, uLines;
     uniform vec2 uPlace, uLook;
-    uniform float uLids, uFace, uGaze, uNear, uCall;
+    uniform float uLids, uFace, uGaze, uNear, uTilak;
     const vec2 LEFT = vec2(0.2790, 0.412), RIGHT = vec2(0.7445, 0.412),
       SQUARE = vec2(${SHAPE.toFixed(4)}, 1.0);
     void main() {
@@ -105,7 +106,7 @@ export async function createFace(shared: Shared, state: State, isSmallDevice: bo
         vec3 lid = mix(CLOSED(mix(line.y, brow, up)), OPEN(mix(line.x, brow, up)),
           smoothstep(0.30, 0.95, uLids));
         // The eyeball turns: the iris moves, and the skin around the eye stays where it is.
-        float turns = smoothstep(0.022, 0.005, near) * smoothstep(line.z, line.z + 0.035, at.y);
+        float turns = (1.0 - smoothstep(0.005, 0.022, near)) * smoothstep(line.z, line.z + 0.035, at.y);
         vec3 below = mix(CLOSED(at.y), textureLod(uOpen, at - uLook * turns, blur).rgb,
           smoothstep(0.0, 0.28, uLids));
         float under = edge - at.y, moving = smoothstep(0.0, 0.10, uLids)
@@ -124,6 +125,10 @@ export async function createFace(shared: Shared, state: State, isSmallDevice: bo
       }
       float isGold = smoothstep(0.10, 0.45, seen.r - seen.b);
       vec3 paint = toLight(seen);
+      // The gold of the tilak burns up to this line. Above it, it is cold metal, and the line itself is hot.
+      float tilak = isGold * (1.0 - smoothstep(0.075, 0.095, abs(at.x - 0.517))), burns = mix(0.34, 1.08, uTilak);
+      float hot = tilak * exp(-pow((at.y - burns) * 26.0, 2.0)) * (1.0 - smoothstep(0.9, 1.0, uTilak));
+      paint *= mix(1.0, 0.07, tilak * smoothstep(burns - 0.03, burns + 0.03, at.y));
 
       // The moon of the picture, and the warm lamp that the visitor carries. It shines on the side that looks
       // towards it.
@@ -133,19 +138,20 @@ export async function createFace(shared: Shared, state: State, isSmallDevice: bo
       float polish = smoothstep(0.10, 0.42, brightness(seen)); // where his skin shines
       vec3 light = paint * (1.0 - 0.55 * isGold) * (1.05 + lamp * (1.7 + 1.3 * polish)) + lamp * 0.010;
       // The tilak is real gold
-      light += paint * isGold * step(brow, at.y + 0.25) * (0.10 + 1.1 * uCall + 0.7 * brightness(lamp));
+      light += paint * isGold * step(brow, at.y + 0.25) * (0.10 + 0.7 * brightness(lamp));
+      light += WARM * hot * 1.6;
 
       // His eyes. The gold in them burns by itself, and our lamp is a small light in both of them.
-      float isIris = smoothstep(0.0082, 0.0052, near) * smoothstep(-0.001, 0.003, edge - at.y)
+      float isIris = (1.0 - smoothstep(0.0052, 0.0082, near)) * smoothstep(-0.001, 0.003, edge - at.y)
         * step(line.z, at.y);
       vec3 eyes = paint * isIris * uGaze * (0.9 + 1.5 * isGold);
-      vec2 to = clamp((uLamp.xy - vec2(0.0, uPlace.x)) * 0.030, vec2(-0.030), vec2(0.030));
+      vec2 to = vec2(-0.004, 0.004); // it stands still in the iris, and only moves with it
       float spark = exp(-dot(eye - to, eye - to) * 42000.0) + 0.16 * exp(-dot(eye - to, eye - to) * 5200.0);
       eyes += vec3(1.0, 0.80, 0.52) * spark * isIris * uGaze * uLamp.z * 1.7;
 
       // The night around him: his face comes out of it softly on all sides.
       vec2 from = (at - vec2(0.517, 0.47)) / vec2(0.515, 0.57);
-      float away = length(from), night = smoothstep(1.02, 0.45, away) * smoothstep(0.0, 0.16, at.y)
+      float away = length(from), night = (1.0 - smoothstep(0.45, 1.02, away)) * smoothstep(0.0, 0.16, at.y)
         * smoothstep(0.0, 0.08, 1.0 - at.y);
       // Behind Krishna it is darker, so he keeps his shape
       float middle = 1.0 - 0.9 * uNear * exp(-pow(abs(at.x - 0.517) * 6.0, 2.0));
@@ -158,26 +164,23 @@ export async function createFace(shared: Shared, state: State, isSmallDevice: bo
   const lookY = createSpring(LOOK);
   return {
     mesh,
-    // `call` is the gold on his forehead that glows once in a while, until the visitor has scrolled for the
-    // first time.
-    update(aspect: number, seconds: number, call: number) {
+    // `hand` is where the mouse is. Without one he looks straight at us.
+    update(aspect: number, seconds: number, hand?: { x: number; y: number }) {
       const { face: alone, behind } = createLayout(aspect);
       const { near } = state;
-      const { x, y } = shared.uLamp.value;
-      // With every call he rises a little: there is more below
-      const eyes = alone.y + (behind.y - alone.y) * near + call * 0.012;
-      const limit = (value: number) => Math.max(-1, Math.min(1, value));
+      const eyes = alone.y + (behind.y - alone.y) * near;
       // The same share in every second looks like one calm movement
       uniforms.uPlace.value.set(eyes, alone.width * (behind.width / alone.width) ** near);
+      const limit = (value: number) => Math.max(-1, Math.min(1, value));
       uniforms.uLook.value.set(
-        lookX.move(limit(x * 1.9), seconds) * 0.012,
-        lookY.move(limit((y - eyes) * 1.9), seconds) * 0.007,
+        lookX.move(hand ? limit(hand.x * 1.7) : 0, seconds) * 0.014,
+        lookY.move(hand ? limit((hand.y - eyes) * 1.7) : 0, seconds) * 0.009,
       );
+      uniforms.uTilak.value = state.tilak;
       uniforms.uLids.value = state.lids;
       uniforms.uFace.value = state.face;
       uniforms.uGaze.value = state.gaze;
       uniforms.uNear.value = near;
-      uniforms.uCall.value = call;
       mesh.visible = Math.max(state.face, state.gaze) > 0;
       return eyes;
     },
