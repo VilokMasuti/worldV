@@ -1,0 +1,145 @@
+/* The picture stays where it is. Behind it lies only an empty way to scroll, and its end is its beginning. */
+:root:has(.page) {
+  scrollbar-width: none;
+}
+/* Lenis moves the page under the finger. Two fingers can still make it larger. */
+.page {
+  position: relative;
+  touch-action: pinch-zoom;
+}
+
+.picture {
+  position: fixed;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  height: 100lvh;
+  opacity: 0;
+}
+/* Not quite 1, so Windows never puts the canvas on a screen layer of its own, which can be drawn in the wrong place. */
+.picture[data-shown="true"] {
+  opacity: 0.999;
+}
+
+/* The sound: a tiny chakra in the corner. It turns while there is sound, and rests when there is none. */
+.sound {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: 48px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  transition: transform 160ms var(--ease-arrive);
+  -webkit-tap-highlight-color: transparent;
+}
+.sound::before {
+  content: "";
+  position: absolute;
+  inset: 9px;
+  border-radius: 50%;
+  background: rgb(93% 77% 45%);
+  opacity: 0.55;
+  mask:
+    radial-gradient(circle, black 0 2px, transparent 2.6px 100%),
+    radial-gradient(circle, transparent 0 11.8px, black 12.4px 14px, transparent 14.6px),
+    conic-gradient(
+      from -5deg,
+      black 0 10deg,
+      transparent 10deg 45deg,
+      black 45deg 55deg,
+      transparent 55deg 90deg,
+      black 90deg 100deg,
+      transparent 100deg 135deg,
+      black 135deg 145deg,
+      transparent 145deg 180deg,
+      black 180deg 190deg,
+      transparent 190deg 225deg,
+      black 225deg 235deg,
+      transparent 235deg 270deg,
+      black 270deg 280deg,
+      transparent 280deg 315deg,
+      black 315deg 325deg,
+      transparent 325deg
+    );
+  animation: breathe 5s ease-in-out infinite;
+  transition:
+    opacity 300ms var(--ease-arrive),
+    background-color 300ms var(--ease-arrive);
+}
+.sound[aria-pressed="true"]::before {
+  opacity: 1;
+  background: rgb(93% 77% 45%);
+  animation: turn 14s linear infinite;
+}
+/* On a slow connection the same tiny chakra turns until everything is there. */
+.waiting {
+  pointer-events: none;
+  opacity: 0;
+  animation: arrive 600ms var(--ease-arrive) 1.2s forwards;
+}
+.waiting::before {
+  animation: turn 3s linear infinite;
+}
+@keyframes arrive {
+  to {
+    opacity: 1;
+  }
+}
+.sound:active {
+  transform: scale(0.94);
+}
+.sound:focus-visible {
+  outline: 2px solid rgb(74% 69% 60%);
+  outline-offset: -6px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .sound:hover::before {
+    opacity: 1;
+  }
+}
+/* There is sound here, if you touch it. */
+@keyframes breathe {
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.failed {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  box-sizing: border-box;
+  text-align: center;
+  background: black;
+  color: rgb(80% 77% 71%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page {
+    touch-action: auto;
+  }
+  .picture {
+    transition: opacity 700ms var(--ease-climb);
+  }
+  .picture.changing {
+    opacity: 0;
+  }
+  /* Here the sound is not loaded. */
+  .sound:not(.waiting) {
+    display: none;
+  }
+  .waiting::before {
+    animation: none;
+  }
+}
