@@ -3,11 +3,11 @@
 // picture that is made to be looked at.
 
 // Hundredths of a screen height that the visitor scrolls for one second of the film
-export const SCREEN_PER_SECOND = 9;
-const FASTEST = 15; // seconds of the film in one second, for somebody who throws the page
-const CALM = 0.62; // the part of the film's own time that it takes to carry itself on
+export const SCREEN_PER_SECOND = 18;
+const FASTEST = 4; // seconds of the film in one second, for somebody who throws the page
+const CALM = 1; // it carries itself on in the film's own time
 const SHORTEST = 1.1;
-const LONGEST = 5; // seconds
+const LONGEST = 8; // seconds
 
 // The next place of rest, in shares of the circle. It can be larger than 1 or below 0, which is the next or
 // the last time around.

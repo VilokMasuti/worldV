@@ -7,7 +7,7 @@ import { followPointer } from "@/lib/krishna/followPointer";
 import { createScrollDriver, type ScrollDriver } from "@/lib/krishna/scroll/createScrollDriver";
 import { createStillPages } from "@/lib/krishna/scroll/createStillPages";
 import { createSound, type Sound } from "@/lib/krishna/sound";
-import { FIRST_OF_TEN, KRISHNA_SCENE } from "@/lib/krishna/timeline";
+import { OPENING_WORDS } from "./openingWords";
 import styles from "./KrishnaFilm.module.css";
 
 const DESCRIPTION =
@@ -18,14 +18,6 @@ const DESCRIPTION =
   "and in a night full of stars the gold becomes ten golden statues around him, from Matsya to Kalki. " +
   "They become light that flows into his heart, and out of the lotus the wheel opens again behind him and strikes into its place. " +
   "At the end all of them go home into him, and his face looks at us again, as in the beginning.";
-
-// The voice begins with the ten and speaks at its own speed. Back at his face it is silent.
-function speakWithFilm(sound: Sound, film: Film, direction: number) {
-  const begins = film.ends[FIRST_OF_TEN - 1];
-  sound.setHum(film.state.hum);
-  if (film.time > begins && film.time < film.ends[KRISHNA_SCENE] && direction > 0) sound.speak();
-  if (film.time < begins - 4) sound.hush();
-}
 
 export function KrishnaFilm() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -47,6 +39,8 @@ export function KrishnaFilm() {
     const sound = wantsStillness ? undefined : createSound();
     soundRef.current = sound;
 
+    const entering = new AbortController(); // a click or a key goes on without the last words
+    let lastTime = 0;
     let film: Film | undefined;
     let driver: ScrollDriver | undefined;
     let stillPages: ReturnType<typeof createStillPages> | undefined;
@@ -62,7 +56,8 @@ export function KrishnaFilm() {
     function onFrame(time: number) {
       if (!film || !driver) return;
       driver.update(time);
-      if (sound) speakWithFilm(sound, film, driver.direction);
+      sound?.follow(film.state, driver.direction, time - lastTime);
+      lastTime = time;
     }
 
     // Browsers only allow sound after a click, a key or a touch.
@@ -77,11 +72,25 @@ export function KrishnaFilm() {
       setIsSilent(isMuted.current);
     }
 
+    for (const name of ["click", "keydown"])
+      addEventListener(name, () => entering.abort(), { signal, once: true });
+    if (sound) {
+      for (const name of ["click", "keydown", "touchend"])
+        addEventListener(name, allowSound, { signal: allowing.signal });
+      document.addEventListener("visibilitychange", () => sound.setHidden(document.hidden), { signal });
+    }
+
     async function start() {
       const { createFilm } = await import("@/lib/krishna/createFilm");
       // In development React starts twice, and two films must never share one canvas
       if (signal.aborted) return;
-      const created = await createFilm(canvas, { isSmallDevice });
+      sound?.load().catch((error) => console.warn("The song could not be loaded.", error));
+      const created = await createFilm(canvas, {
+        isSmallDevice,
+        isStill: wantsStillness,
+        words: OPENING_WORDS,
+        leave: AbortSignal.any([signal, entering.signal]),
+      });
       if (signal.aborted) return created.dispose();
       film = created;
       resizeWatcher.observe(canvas);
@@ -93,10 +102,6 @@ export function KrishnaFilm() {
         followPointer(film, signal);
         gsap.ticker.lagSmoothing(0);
         gsap.ticker.add(onFrame);
-        for (const name of ["click", "keydown", "touchend"])
-          addEventListener(name, allowSound, { signal: allowing.signal });
-        document.addEventListener("visibilitychange", () => sound?.setHidden(document.hidden), { signal });
-        sound?.load();
       }
       // To look at any second from the console: film.showAt(30)
       if (process.env.NODE_ENV === "development") Object.assign(window, { film });
@@ -142,7 +147,6 @@ export function KrishnaFilm() {
       <canvas
         ref={canvasRef}
         className={`${styles.picture} ${isChanging ? styles.changing : ""}`}
-        data-shown={isShown}
         role="img"
         aria-label={DESCRIPTION}
       />
@@ -156,7 +160,14 @@ export function KrishnaFilm() {
           aria-label="Sound"
         />
       ) : (
-        <span className={`${styles.sound} ${styles.waiting}`} role="status" aria-label="Loading" />
+        <>
+          <p className={styles.hint}>Tap to enter with sound</p>
+          <span
+            className={`${styles.sound} ${styles.waiting}`}
+            role="status"
+            aria-label="Loading. For the best experience, scroll slowly."
+          />
+        </>
       )}
     </main>
   );

@@ -77,8 +77,28 @@ export function createPicture(
   return picture;
 }
 
-export async function loadPicture(name: string) {
-  const picture = await new THREE.TextureLoader().loadAsync(`/krishna/${name}.webp`);
+// Several things use the same picture, and the graphics card only needs it once.
+const loaded = new Map<string, Promise<THREE.Texture>>();
+export function loadPicture(name: string, isPremultiplied = false) {
+  const picture = loaded.get(name) ?? fetchPicture(name, isPremultiplied);
+  loaded.set(name, picture);
+  // After a failure the next try has to ask again
+  picture.catch(() => loaded.delete(name));
+  return picture;
+}
+
+// An ImageBitmap is unpacked beside everything else, so a large picture does not stop the page.
+async function fetchPicture(name: string, isPremultiplied: boolean) {
+  const answer = await fetch(`/krishna/${name}.webp`);
+  if (!answer.ok) throw new Error(`${name}.webp: ${answer.status}`);
+  const bitmap = await createImageBitmap(await answer.blob(), {
+    imageOrientation: "flipY",
+    premultiplyAlpha: isPremultiplied ? "premultiply" : "none",
+    colorSpaceConversion: "none",
+  });
+  const picture = new THREE.Texture(bitmap);
+  picture.flipY = false; // it already is
   picture.anisotropy = 8;
+  picture.needsUpdate = true;
   return picture;
 }

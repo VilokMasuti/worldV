@@ -9,18 +9,15 @@ import { COMMON, createPicture, loadPicture, PLACED, type Shared } from "./surfa
 
 export async function createFigures(shared: Shared, state: State, isSmallDevice: boolean) {
   const small = isSmallDevice ? "-small" : "";
-  const pictures = await Promise.all(
-    [
-      `avatars${small}`,
-      `avatars-colour${small}`,
-      "avatars-light",
-      "avatars-form",
-      "krishna",
-      "krishna-form",
-    ].map(loadPicture),
-  );
+  const pictures = await Promise.all([
+    loadPicture(`avatars${small}`),
+    loadPicture(`avatars-colour${small}`),
+    loadPicture("avatars-light"),
+    loadPicture("avatars-form"),
+    loadPicture("krishna", true),
+    loadPicture("krishna-form"),
+  ]);
   const [shape, colour, carving, form, krishnaColour, krishnaForm] = pictures;
-  krishnaColour.premultiplyAlpha = true;
 
   const createBody = () => ({
     ...shared,

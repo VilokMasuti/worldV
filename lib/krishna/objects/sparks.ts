@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { State } from "../timeline";
 import { AVATAR_SHAPE, type Layout } from "../layout";
+import { breathe } from "../breathe";
 import { isMirrored } from "./statues";
 import type { Shared } from "./surface";
 
@@ -18,13 +19,12 @@ export async function createSparks(shared: Shared, state: State, isSmallDevice: 
   const count = each * 10;
   // Where it lives in the body of its avatar, and which of the ten that is
   geometry.setAttribute("position", new THREE.BufferAttribute(homes, 3));
-  geometry.setAttribute(
-    "aLuck",
-    new THREE.BufferAttribute(
-      new Float32Array(count * 4).map(() => Math.random()),
-      4,
-    ),
-  );
+  const luck = new Float32Array(count * 4);
+  for (let i = 0; i < luck.length; i++) {
+    if (i % 20_000 === 0) await breathe();
+    luck[i] = Math.random();
+  }
+  geometry.setAttribute("aLuck", new THREE.BufferAttribute(luck, 4));
   geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e6);
   const uniforms = {
     ...shared,
@@ -104,7 +104,9 @@ async function findHomes(each: number) {
   for (let avatar = 0; avatar < 10; avatar++) {
     const left = (avatar % 5) * wide;
     const top = avatar < 5 ? 0 : high;
+    let tries = 0;
     for (let i = 0; i < each; ) {
+      if (++tries % 5000 === 0) await breathe();
       const x = Math.random();
       const y = Math.random();
       if (data[(Math.floor(top + y * high) * SIZE.width + Math.floor(left + x * wide)) * 4] < 140) continue;

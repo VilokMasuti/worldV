@@ -15,10 +15,7 @@
   width: 100%;
   height: 100%;
   height: 100lvh;
-  opacity: 0;
-}
-/* Not quite 1, so Windows never puts the canvas on a screen layer of its own, which can be drawn in the wrong place. */
-.picture[data-shown="true"] {
+  /* Not quite 1, so Windows never puts the canvas on a screen layer of its own, which can be drawn in the wrong place. */
   opacity: 0.999;
 }
 
@@ -84,6 +81,18 @@
 }
 .waiting::before {
   animation: turn 3s linear infinite;
+}
+/* Under the golden words. Browsers only allow sound after a touch. */
+.hint {
+  position: fixed;
+  inset: auto 0 max(28px, env(safe-area-inset-bottom));
+  margin: 0;
+  text-align: center;
+  font: 400 15px/1.4 Georgia, serif;
+  color: rgb(74% 66% 50%);
+  pointer-events: none;
+  opacity: 0;
+  animation: arrive 1.6s var(--ease-climb) 2s forwards;
 }
 @keyframes arrive {
   to {

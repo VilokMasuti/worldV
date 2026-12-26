@@ -14,7 +14,9 @@ export const isMirrored = (avatar: number) => LEFT_HANDED.includes(avatar);
 
 export async function createStatues(shared: Shared, state: State, isSmallDevice: boolean) {
   const pictures = await Promise.all(
-    [isSmallDevice ? "avatars-small" : "avatars", "avatars-light", "avatars-form"].map(loadPicture),
+    [isSmallDevice ? "avatars-small" : "avatars", "avatars-light", "avatars-form"].map((name) =>
+      loadPicture(name),
+    ),
   );
   const [shape, carving, form] = pictures;
   const statues = Array.from({ length: 10 }, (_, avatar) => {

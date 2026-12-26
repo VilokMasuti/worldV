@@ -13,8 +13,11 @@ import {
   SCENES,
   TEN_SCENE,
   type State,
+  WORDS_LAST,
+  wordsAt,
 } from "../lib/krishna/timeline.ts";
 import { AVATAR_SHAPE, createLayout } from "../lib/krishna/layout.ts";
+import { bellAt } from "../lib/krishna/sound.ts";
 import { around, follow, glide, mostBehind, nextRest } from "../lib/krishna/scroll/scrollMath.ts";
 
 // From a tall phone to a very wide screen
@@ -178,16 +181,16 @@ test("when the hand lets go, the film goes on with the speed it already has, nev
       Math.abs(first - Math.max(0, speed)) < 0.02,
       `${far} seconds at ${speed}: begins with ${first}`,
     );
-    assert.ok(seconds <= 5 && easing(0) === 0 && easing(1) === 1);
+    assert.ok(seconds <= 8 && easing(0) === 0 && easing(1) === 1);
     for (let share = 0; share < 1; share += 0.01) assert.ok(easing(share + 0.01) >= easing(share) - 1e-9);
   }
 });
 
 test("the film follows the scroll at once, never the wrong way, and goes on over both ends of the circle", () => {
   const ends = [5, 30, 105];
-  assert.equal(follow(0.2, 1 / 60), 0.2);
-  assert.equal(follow(-0.2, 1 / 60), -0.2);
-  assert.ok(follow(40, 1 / 60) < 0.3, "nobody can throw it through a whole scene in one picture");
+  assert.equal(follow(0.05, 1 / 60), 0.05);
+  assert.equal(follow(-0.05, 1 / 60), -0.05);
+  assert.ok(follow(40, 1 / 60) < 0.1, "a hard throw still shows every one of the ten");
   assert.ok(Math.abs(around(105.1, ends) - 5.1) < 1e-9 && Math.abs(around(4.9, ends) - 104.9) < 1e-9);
   let behind = 0;
   for (let picture = 0; picture < 300; picture++) {
@@ -269,6 +272,30 @@ test("with room for the ten, everybody is on every screen, in the traditional or
       `at ${aspect}`,
     );
   }
+});
+
+test("every language comes out of the dark, can be read in sharp letters, and is gone before the next one", () => {
+  for (let index = 0; index < 5; index++) {
+    const begins = index * WORDS_LAST;
+    assert.equal(wordsAt(begins + 1e-6).index, index);
+    assert.ok(wordsAt(begins + 1e-6).there < 0.001 && wordsAt(begins + WORDS_LAST - 1e-6).there < 0.001);
+    const middle = wordsAt(begins + WORDS_LAST * 0.6);
+    assert.deepEqual([middle.there, middle.blur], [1, 0]);
+  }
+});
+
+test("each of the ten has one bell, in their order, and it is silent before and after them", () => {
+  const rung: number[] = [];
+  watch(-1, SCENES - 1, (state) => {
+    const bell = bellAt(state.turn);
+    if (bell >= 0 && bell !== rung.at(-1)) rung.push(bell);
+  });
+  assert.deepEqual(rung, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.deepEqual([bellAt(0), bellAt(10)], [-1, -1]);
+});
+
+test("it is silent while his great eyes open", () => {
+  watch(-1, 0, (state) => assert.deepEqual([state.hum, state.wheel, state.krishna], [0, 0, 0]));
 });
 
 test("a spring reaches its goal and rests there", () => {

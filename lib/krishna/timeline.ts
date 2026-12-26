@@ -107,7 +107,6 @@ export function createTimeline(state: State) {
   change({ gaze: 1 }, 3.4, 3.2);
   change({ blur: 0 }, 4.3, 3.4, HEAVY);
   change({ lamp: 1 }, 3.8, 3.6);
-  change({ hum: 0.4 }, 0.4, 5);
   rest(7.8);
 
   // 2. He goes back into the dark, but his eyes stay with us. Between them a light walks around the wheel.
@@ -199,7 +198,7 @@ export function createTimeline(state: State) {
   change({ home: 1 }, 9.8, 2.0, HEAVY);
   change({ near: 0 }, 9.6, 4.2, HEAVY);
   change({ face: 0.85, gaze: 1 }, 9.8, 4.0);
-  change({ hum: 0.4 }, 6, 6);
+  change({ hum: 0 }, 6, 6);
   unseen(
     {
       turn: 0,
@@ -229,6 +228,20 @@ const soft = (from: number, to: number, value: number) => {
   const share = Math.min(1, Math.max(0, (value - from) / (to - from)));
   return share * share * (3 - 2 * share);
 };
+
+// The golden words before the film: each language comes slowly out of the dark and goes back into it.
+export const WORDS_LAST = 3.2; // seconds for each language
+export function wordsAt(seconds: number) {
+  const index = Math.floor(seconds / WORDS_LAST);
+  const share = seconds / WORDS_LAST - index;
+  const goes = soft(0.72, 1, share);
+  return {
+    index,
+    there: soft(0, 0.42, share) * (1 - goes),
+    blur: 0.5 * (1 - soft(0, 0.45, share) + goes), // the lens finds them, and loses them again
+    side: share * 2.4 - 1.2, // the light that walks over them, from the left to the right
+  };
+}
 
 // One turn in the middle of the wheel: he presses out of it as plain stone, the colour climbs over him, he
 // stands, and he goes back.

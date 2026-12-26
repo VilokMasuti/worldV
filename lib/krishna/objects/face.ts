@@ -57,7 +57,7 @@ const LOOK = { mass: 1, stiffness: 60, damping: 15 };
 export async function createFace(shared: Shared, state: State, isSmallDevice: boolean) {
   const small = isSmallDevice ? "-small" : "";
   const [open, closed, form] = await Promise.all(
-    [`face-open${small}`, `face-closed${small}`, "face-form"].map(loadPicture),
+    [`face-open${small}`, `face-closed${small}`, "face-form"].map((name) => loadPicture(name)),
   );
   const lines = drawLines();
   const uniforms = {

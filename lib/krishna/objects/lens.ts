@@ -72,7 +72,22 @@ export function createLens(shared: Shared) {
   mesh.material.blending = THREE.NoBlending;
   const scene = new THREE.Scene().add(mesh);
 
+  // The scene as it is, with real light. Nobody can see this one yet.
+  function expose(renderer: THREE.WebGLRenderer, picture: THREE.Scene, camera: THREE.Camera) {
+    renderer.setRenderTarget(target);
+    renderer.render(picture, camera);
+    renderer.setRenderTarget(null);
+  }
+
   return {
+    expose,
+    // The graphics card translates every shader once. It does that beside everything else.
+    async compile(renderer: THREE.WebGLRenderer, picture: THREE.Scene, camera: THREE.Camera) {
+      renderer.setRenderTarget(target);
+      const compiled = renderer.compileAsync(picture, camera);
+      renderer.setRenderTarget(null);
+      await compiled;
+    },
     resize(width: number, height: number) {
       target.setSize(width, height);
     },
@@ -85,9 +100,7 @@ export function createLens(shared: Shared) {
     ) {
       uniforms.uBlur.value = blur;
       uniforms.uFocus.value.y = eyes;
-      renderer.setRenderTarget(target);
-      renderer.render(picture, camera);
-      renderer.setRenderTarget(null);
+      expose(renderer, picture, camera);
       renderer.render(scene, camera);
     },
     dispose() {

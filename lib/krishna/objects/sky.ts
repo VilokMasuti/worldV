@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { State } from "../timeline";
+import { breathe } from "../breathe";
 import type { Shared } from "./surface";
 
 // The night sky. It is no photo: every star is one point, drawn for the pixels of this screen, so it is as
@@ -56,11 +57,13 @@ function crowd(x: number, y: number) {
   return band * (0.22 + 0.78 * core) * (0.35 + 1.25 * fine) * (1 - 0.93 * dust);
 }
 
-export function createSky(shared: Shared, state: State, isSmallDevice: boolean) {
+export async function createSky(shared: Shared, state: State, isSmallDevice: boolean) {
   const count = isSmallDevice ? 60_000 : 360_000;
   const places = new Float32Array(count * 3);
   const looks = new Float32Array(count * 4);
+  let tries = 0;
   for (let i = 0; i < count; ) {
+    if (++tries % 200 === 0) await breathe();
     const x = (Math.random() * 2 - 1) * REACH;
     const y = (Math.random() * 2 - 1) * REACH;
     const isFree = i < count * 0.11;

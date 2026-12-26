@@ -7,7 +7,7 @@ import { glide, nextRest, SCREEN_PER_SECOND } from "./scrollMath";
 // Whoever lets go in the middle of something is carried on to the next picture that is made to be looked at.
 
 const LETS_GO = 130; // milliseconds after the last scroll until the film carries itself on
-const KEY_SPEED = 2.9; // seconds of the film in one second. A key has no speed of its own, so it gives a push
+const KEY_SPEED = 1.6; // seconds of the film in one second. A key has no speed of its own, so it gives a push
 const KEYS: Record<string, number> = {
   ArrowDown: 1,
   PageDown: 1,
