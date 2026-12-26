@@ -5,7 +5,8 @@
 // Hundredths of a screen height that the visitor scrolls for one second of the film
 export const SCREEN_PER_SECOND = 26;
 const FASTEST = 2.6; // seconds of the film in one second, for somebody who throws the page
-const HERO_SPEED = 0.8; // while Krishna opens his eyes nobody can hurry him
+// While Krishna opens his eyes, and while all ten stand at his back, nobody can hurry him
+const HERO_SPEED = 0.8;
 const ROPE = 1.5; // seconds of the film that the rope can stretch. Then it is tight
 const PULLS = 4; // how stiff the rope is, against the weight of the wheel
 // Seconds of the film. After a smaller pull with a finger the wheel rolls back
@@ -57,10 +58,10 @@ export function heave(speed: number, behind: number, wanted: number, seconds: nu
   return Math.max(-fastest, Math.min(fastest, next));
 }
 
-// It slows down softly before Krishna opens his eyes, and is free again after it.
-export function fastestAt(time: number, hero: { from: number; to: number }) {
-  const outside = Math.max(hero.from - time, time - hero.to, 0);
-  return HERO_SPEED + (FASTEST - HERO_SPEED) * Math.min(1, outside);
+// It slows down softly before each of his great moments, and is free again after it.
+export function fastestAt(time: number, slow: { from: number; to: number }[]) {
+  const outside = Math.min(1, ...slow.map(({ from, to }) => Math.max(from - time, time - to, 0)));
+  return HERO_SPEED + (FASTEST - HERO_SPEED) * outside;
 }
 
 // After its last second the film goes on with its first awake one, and the other way around.

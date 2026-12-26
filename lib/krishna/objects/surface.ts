@@ -55,7 +55,10 @@ export const READABLE = /* glsl */ `
   float formOf(vec2 at, float blur) {
     float wide = log2(float(textureSize(uColour, 0).x) * uCell.z / 800.0), here = brightAt(at, blur);
     float body = here / (0.5 * brightAt(at, 4.4 + wide) + 0.5 * brightAt(at, 6.4 + wide) + 0.05) * 0.50;
-    float face = here / (brightAt(at, 3.6 + wide) + 0.03) * 0.60; // his face is only compared with itself
+    // His face is compared with its own middle light and nothing else. So the painted light and shadow on it stay,
+    // and his eyes, his nose and his mouth can be seen, whether his skin is dark or bright
+    float middle = brightAt(uFace, 5.0 + wide), fine = here - brightAt(at, 2.6 + wide);
+    float face = 0.50 * pow(here / (middle + 0.02), 1.25) + 1.6 * fine / (middle + 0.05);
     return clamp(mix(body, face, faceAt(at)), 0.0, 1.0);
   }`;
 

@@ -7,17 +7,21 @@ import { followPointer } from "@/lib/krishna/followPointer";
 import { createScrollDriver, type ScrollDriver } from "@/lib/krishna/scroll/createScrollDriver";
 import { createStillPages } from "@/lib/krishna/scroll/createStillPages";
 import { createSound, type Sound } from "@/lib/krishna/sound";
-import { OpeningWords, wordsAreOver } from "./OpeningWords";
+import { OpeningWords, wheelGoesHome, wordsAreOver } from "./OpeningWords";
 import styles from "./KrishnaFilm.module.css";
 
 const DESCRIPTION =
   "Two eyes open in the dark and find us: the black face of Krishna, with a golden tilak and galaxies in his skin. " +
   "The visitor carries a small lamp that lights his face. Then he goes back into the dark, and between his eyes a light walks around a great silver wheel. " +
   "In front of it the ten avatars of Vishnu come one after the other, each woven out of golden threads and grains of light. " +
-  "Then Krishna comes and opens his eyes. The wheel turns faster until it becomes light, the stars go out, " +
-  "and in complete darkness all ten stand in one arch behind him in their own colours, from Matsya to Kalki. " +
-  "They become light that flows into his heart, and out of it the silver wheel comes back behind him and strikes into its place, and the stars are there again. " +
+  "Then Krishna comes, the wheel turns to gold, and he opens his eyes. The wheel turns faster until it becomes light, the stars go out, " +
+  "and in complete darkness all ten stand around him in their own colours, from Matsya to Kalki, and below the waist they are light that streams into him: his Vishwarupa. " +
+  "Then all of them go into his heart, and out of it the golden wheel comes back behind him and strikes into its place, and the stars are there again. " +
   "At the end everything goes home into him, and his face looks at us again, as in the beginning.";
+
+const CORNER =
+  "fixed right-[max(12px,env(safe-area-inset-right))] bottom-[max(12px,env(safe-area-inset-bottom))] size-12 cursor-pointer rounded-full";
+const SIGN = "pointer-events-none fixed inset-x-0 text-center font-[Georgia,serif] text-sm/[1.4]";
 
 export function KrishnaFilm() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -87,6 +91,7 @@ export function KrishnaFilm() {
       if (signal.aborted) return;
       sound?.load().catch((error) => console.warn("The song could not be loaded.", error));
       const [created] = await Promise.all([createFilm(canvas, { isSmallDevice }), over]);
+      if (!wantsStillness) await wheelGoesHome(words);
       if (signal.aborted) return created.dispose();
       film = created;
       resizeWatcher.observe(canvas);
@@ -135,26 +140,33 @@ export function KrishnaFilm() {
 
   if (hasFailed) {
     return (
-      <main className={styles.failed}>
+      <main className="grid min-h-dvh place-items-center bg-black p-6 text-center text-[rgb(80%_77%_71%)]">
         This page could not be drawn. Please reload it, or open it in another browser.
       </main>
     );
   }
 
   return (
-    <main className={styles.page}>
+    <main className={`${styles.page} relative`}>
       <canvas
         ref={canvasRef}
-        className={`${styles.picture} ${isChanging ? styles.changing : ""}`}
+        // The part that can be seen. The page never scrolls by itself here, so the bar of a phone never goes away
+        className={`${styles.picture} fixed inset-x-0 top-0 block h-dvh w-full ${isChanging ? styles.changing : ""}`}
         role="img"
         aria-label={DESCRIPTION}
       />
       <div ref={scrollAreaRef} />
-      {isWaiting && <p className={styles.scroll}>Scroll slowly</p>}
+      {isWaiting && (
+        <p
+          className={`${styles.scroll} ${SIGN} bottom-[max(22px,env(safe-area-inset-bottom))] text-[rgb(231_226_214)]`}
+        >
+          Scroll slowly
+        </p>
+      )}
       {isShown ? (
         <button
           type="button"
-          className={styles.sound}
+          className={`${styles.sound} ${CORNER}`}
           onClick={toggleSound}
           aria-pressed={!isSilent}
           aria-label="Sound"
@@ -162,9 +174,13 @@ export function KrishnaFilm() {
       ) : (
         <>
           <OpeningWords ref={wordsRef} />
-          <p className={styles.hint}>Tap, click or press a key to enter with sound</p>
+          <p
+            className={`${styles.hint} ${SIGN} bottom-[max(28px,env(safe-area-inset-bottom))] text-[rgb(150_146_138)]`}
+          >
+            Tap or press any key for sound
+          </p>
           <span
-            className={`${styles.sound} ${styles.waiting}`}
+            className={`${styles.sound} ${styles.waiting} ${CORNER}`}
             role="status"
             aria-label="Loading. For the best experience, scroll slowly."
           />

@@ -114,24 +114,22 @@ const ONE_BEHIND_HIM = /* glsl */ `
     float comes = smoothstep(0.10, 1.0, dot(normalize(fromHeart), walk) * 0.5 + 0.5),
       polish = smoothstep(0.35, 0.85, carved);
     float key = window(mirror, vec3(walk * 0.75 + vec2(0.0, 0.55), 0.65), 6.0, polish);
-    float still = window(mirror, vec3(0.25, 0.85, 0.75), 5.0, polish),
-      his = window(mirror, vec3(-normalize(fromHeart), 0.55), 6.5, polish);
-    float seen = still * 0.42 + key * 0.95 * mix(0.35, 1.0, comes) + his * (0.22 + 0.75 * uBurn) + 0.05;
     // Their own colours. Where they are formed they are brighter, so every face can be read
     float form = formOf(at, blur), face = faceAt(at);
-    vec3 own = toLight(textureLod(uColour, onSheet(at), blur).rgb) * mix(0.62, 1.75, smoothstep(0.25, 0.80, form));
+    vec3 own = toLight(textureLod(uColour, onSheet(at), max(0.0, blur - 0.5)).rgb) * mix(0.85, 1.35, smoothstep(0.25, 0.80, form));
     float above = max(dot(surface, normalize(vec3(walk.x * 0.4, 0.65, 0.60))), 0.0),
       inner = max(dot(surface, normalize(vec3(-fromHeart * 1.6, 0.30))), 0.0);
-    vec3 light = own * (0.34 + 1.25 * above + 0.35 * comes * key * (1.0 - 0.6 * face) + 0.45 * face
-      + WARM * inner * (0.55 + 0.9 * uBurn));
-    light += (own + 0.015) * WARM * pow(1.0 - surface.z, 2.0) * 0.9;
-    // Single grains of light in them. Further down there are more, until only grains are left
+    // Mostly the light that is painted in the picture. Ours only moves over it, or all of them turn to gold
+    vec3 light = own * (0.90 + 0.60 * above + 0.30 * comes * key * (1.0 - face) + 0.25 * face
+      + WARM * inner * (0.10 + 0.7 * uBurn));
+    float grain = hash(floor(at * vec2(420.0, 672.0)));
+    float line = mix(-0.30, 1.10, uLoose), whole = (at.y - line) / 0.30 + (grain - 0.5) * 0.9;
+    // Where they go over into light they are made of single grains
     vec2 grid = at * vec2(94.0, 150.0), one = floor(grid), from = fract(grid) - 0.5;
     float luck = hash(one), twinkle = 0.5 + 0.5 * sin(uTime * mix(0.8, 2.4, hash(one + 7.0)) + luck * 90.0);
-    float dust = exp(-dot(from, from) * 14.0) * (1.0 - 0.8 * face), low = (1.0 - smoothstep(0.12, 0.55, at.y));
+    float dust = exp(-dot(from, from) * 14.0) , low = uLoose > 0.0 ? 1.0 - smoothstep(0.0, 0.7, whole) : 0.0;
     light *= mix(1.0, 0.35 + 1.3 * dust, 0.75 * low);
-    light += mix(own * 2.0, vec3(1.0, 0.46, 0.14), 0.45 + 0.4 * low) * dust * step(0.88 - 0.35 * low, luck)
-      * twinkle * twinkle * 0.8;
+    light += mix(own * 2.0, vec3(1.0, 0.46, 0.14), 0.5) * dust * low * step(0.55, luck) * twinkle * twinkle;
     vec3 gold = vec3(1.0, 0.62, 0.26) * (0.2 + own);
     vec3 toLamp = vec3(uLamp.xy - placeOnScreen(), 0.26);
     light += gold * WARM * window(mirror, toLamp, 8.0, polish) * uLamp.z
@@ -141,14 +139,11 @@ const ONE_BEHIND_HIM = /* glsl */ `
 
     // Out of the gold the highest parts become solid first, still glowing. Later he becomes light again, from
     // the feet up.
-    float grain = hash(floor(at * vec2(420.0, 672.0))), order = 0.62 * (1.0 - high) + 0.38 * grain;
+    float order = 0.62 * (1.0 - high) + 0.38 * grain;
     float solid = uCast * 1.25 - order, hot = exp(-max(solid, 0.0) * 9.0) * step(uCast, 0.999);
-    float line = mix(-0.30, 1.10, uLoose), whole = (at.y - line) / 0.30 + (grain - 0.5) * 0.9;
     float here = body * smoothstep(0.0, 0.06, solid) * (uLoose > 0.0 ? smoothstep(-0.05, 0.30, whole) : 1.0);
-    // Behind him their feet go over into the dark, so all of them belong to one body
-    here *= smoothstep(0.02, 0.42, at.y + (grain - 0.5) * 0.24);
     if (here < 0.004) discard;
     light = mix(light, vec3(1.0, 0.40, 0.09) * (0.35 + 1.3 * carved), hot * 0.85);
-    if (uLoose > 0.0) light += vec3(1.0, 0.36, 0.07) * 0.55 * exp(-max(whole, 0.0) * 3.2) * (0.3 + carved);
+    if (uLoose > 0.0) light += vec3(1.0, 0.36, 0.07) * 0.40 * exp(-max(whole, 0.0) * 7.0) * (0.3 + carved);
     gl_FragColor = vec4(max(light, 0.0) * here, here);
   }`;

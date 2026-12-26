@@ -4,34 +4,16 @@
 }
 /* Lenis moves the page under the finger. Two fingers can still make it larger. */
 .page {
-  position: relative;
   touch-action: pinch-zoom;
 }
 
 .picture {
-  position: fixed;
-  inset: 0;
-  display: block;
-  width: 100%;
-  /* The part that can be seen. The page never scrolls by itself here, so the bar of a phone never goes away. */
-  height: 100%;
-  height: 100dvh;
   /* Not quite 1, so Windows never puts the canvas on a screen layer of its own, which can be drawn in the wrong place. */
   opacity: 0.999;
 }
 
 /* The sound: a tiny chakra in the corner. It turns while there is sound, and rests when there is none. */
 .sound {
-  position: fixed;
-  right: max(12px, env(safe-area-inset-right));
-  bottom: max(12px, env(safe-area-inset-bottom));
-  width: 48px;
-  height: 48px;
-  padding: 0;
-  border: 0;
-  border-radius: 50%;
-  background: none;
-  cursor: pointer;
   transition: transform 160ms var(--ease-arrive);
   -webkit-tap-highlight-color: transparent;
 }
@@ -85,32 +67,14 @@
 }
 /* Under the opening words. Browsers only allow sound after a touch. */
 .hint {
-  position: fixed;
-  inset: auto 0 max(28px, env(safe-area-inset-bottom));
-  margin: 0;
-  text-align: center;
-  font:
-    400 14px/1.4 Georgia,
-    serif;
-  color: rgb(150 146 138);
-  pointer-events: none;
   opacity: 0;
   animation: arrive 1.6s var(--ease-climb) 2s forwards;
 }
 /* There is more: a small sign that goes away with the first scroll. */
 .scroll {
-  position: fixed;
-  inset: auto 0 max(22px, env(safe-area-inset-bottom));
-  margin: 0;
-  text-align: center;
-  font:
-    400 14px/1.4 Georgia,
-    serif;
-  color: rgb(231 226 214);
   text-shadow:
     0 0 6px black,
     0 0 14px black; /* it can stand on the light of his nose */
-  pointer-events: none;
   opacity: 0;
   animation: arrive 1.2s var(--ease-climb) 0.4s forwards;
 }
@@ -156,17 +120,6 @@
   to {
     transform: rotate(360deg);
   }
-}
-
-.failed {
-  min-height: 100svh;
-  display: grid;
-  place-items: center;
-  padding: 24px;
-  box-sizing: border-box;
-  text-align: center;
-  background: black;
-  color: rgb(80% 77% 71%);
 }
 
 @media (prefers-reduced-motion: reduce) {

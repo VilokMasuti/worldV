@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { lifeOf, type State } from "../timeline";
-import { AVATAR_SHAPE, isMirrored, type Layout } from "../layout";
+import { ALONE, AVATAR_SHAPE, FACES, isMirrored, type Layout } from "../layout";
 import { breathe } from "../breathe";
 import type { Shared } from "./surface";
 
@@ -31,6 +31,7 @@ export async function createSparks(shared: Shared, state: State, isSmallDevice: 
     uLeans: { value: Array<number>(10).fill(0) },
     uWheel: { value: new THREE.Vector2() },
     uAlone: { value: new THREE.Vector4() },
+    uFace: { value: new THREE.Vector2() },
     uOut: { value: 0 },
     uWay: { value: 1 },
     uHeart: { value: 0 },
@@ -83,8 +84,9 @@ export async function createSparks(shared: Shared, state: State, isSmallDevice: 
       uniforms.uRush.value = rush;
       const life = lifeOf(state.turn);
       const isAlone = life.out > 0;
-      const size = isAlone ? layout.alone : 0;
+      const size = isAlone ? layout.alone * ALONE[life.avatar] * life.near : 0;
       uniforms.uAlone.value.set(0, layout.wheel.y, size * AVATAR_SHAPE, size);
+      uniforms.uFace.value.set(FACES[life.avatar][0], FACES[life.avatar][1]);
       uniforms.uOut.value = life.out;
       uniforms.uWay.value = life.isLeaving ? -1 : 1; // they go on in the direction in which the wheel turns
       geometry.setDrawRange(isAlone ? life.avatar * each : 0, isAlone ? each : count);
@@ -126,7 +128,7 @@ const FLIES = /* glsl */ `
   uniform vec4 uPlaces[10];
   uniform float uLeans[10];
   uniform vec4 uAlone;
-  uniform vec2 uScreen, uWheel;
+  uniform vec2 uScreen, uWheel, uFace;
   uniform float uOut, uWay;
   uniform float uTime, uHeart, uUnit, uEach, uIsTall, uThrown, uFeed, uLoose, uDrained, uBlow, uRush;
   attribute vec4 aLuck;
@@ -162,10 +164,12 @@ const FLIES = /* glsl */ `
       at = middle + vec2(sin(along), cos(along)) * mix(uWheel.y * mix(0.45, 0.98, aLuck.y), length(to), lands);
       at += 0.0016 * place.w * vec2(sin(uTime * 0.9 + aLuck.x * 60.0), cos(uTime * 0.8 + aLuck.y * 60.0));
       float isHome = smoothstep(0.75, 1.0, share);
-      shines = smoothstep(0.0, 0.12, share);
+      vec2 toFace = (position.xy - uFace) * vec2(0.625, 1.0);
+      // No grain stays lying on his face
+      shines = smoothstep(0.0, 0.12, share) * (1.0 - isHome * exp(-dot(toFace, toFace) / 0.008));
       colour = mix(vec3(0.80, 0.88, 1.0), vec3(1.0, 0.62, 0.22), smoothstep(0.1, 0.7, share)) * 0.9;
       float burns = 0.5 + 0.5 * sin(uTime * mix(1.2, 3.4, aLuck.z) + aLuck.x * 90.0);
-      sparkle = mix(aLuck.w > 0.80 ? 2.4 : 0.16, aLuck.w > 0.94 ? 3.0 * burns * burns : 0.03, isHome);
+      sparkle = mix(aLuck.w > 0.80 ? 2.4 : 0.16, aLuck.w > 0.97 ? 2.2 * burns * burns : 0.0, isHome);
       size = mix(1.0, 1.35, aLuck.y);
     } else if (uLoose <= 0.0) {
       // Thrown: the blades let go of their gold first. It leaves the wheel in the direction in which the
@@ -182,7 +186,7 @@ const FLIES = /* glsl */ `
       float along = goal - behind, out_ = mix(radius, far, share * share * (3.0 - 2.0 * share));
       at = middle + vec2(sin(along), cos(along)) * out_;
       shines = smoothstep(0.0, 0.10, share) * (1.0 - smoothstep(0.88, 1.0, share));
-      colour = mix(vec3(0.86, 0.91, 1.0), vec3(1.0, 0.50, 0.15), smoothstep(0.0, 0.6, share)) * 0.80;
+      colour = mix(vec3(1.0, 0.70, 0.32), vec3(1.0, 0.50, 0.15), smoothstep(0.0, 0.6, share)) * 0.80;
       // Few and bright, or it would look like smoke
       sparkle = aLuck.w > 0.82 ? 5.0 * (0.6 + 0.4 * sin(uTime * 5.0 + aLuck.z * 40.0)) : 0.09;
       size = mix(0.9, 1.25, aLuck.y);

@@ -26,40 +26,43 @@ export const FACES = [
   [0.6, 0.7],
   [0.47, 0.625],
 ];
+// Kalki sits on a horse, so he is small in his picture. Alone in the wheel he comes nearer
+export const ALONE = [1, 1, 1, 1, 1, 1, 1, 1, 1, 1.22];
 const LANDS = springEase(0.3);
-const LEANS = 0.3; // how far they open to the sides in their arch, like his own many arms
+// They stand upright and only lean a little to the sides. The light below them joins them to his back
+const LEANS = 0.12;
 
 // The picture with all ten around him, drawn by hand for a computer and for a phone. Every other screen is
 // made from the nearer one.
 // `arch` is the place of the face of each pair, from the highest to the lowest: how far from the middle of the
 // screen, and how high over his heart.
 const COMPUTER = {
-  heart: 0.475,
-  krishna: 0.66,
+  heart: 0.52,
+  krishna: 0.76,
   radius: 0.315,
   halo: 0.09,
-  ten: 0.38,
+  ten: 0.37,
   arch: [
-    [0.095, 0.381],
-    [0.281, 0.353],
-    [0.46, 0.29],
-    [0.615, 0.184],
-    [0.705, -0.02],
+    [0.087, 0.342],
+    [0.259, 0.319],
+    [0.426, 0.269],
+    [0.576, 0.183],
+    [0.675, 0.043],
   ],
   shape: 1.72,
 };
 const PHONE = {
-  heart: 0.49,
-  krishna: 0.385,
+  heart: 0.46,
+  krishna: 0.5,
   radius: 0.142,
   halo: 0.045,
-  ten: 0.162,
+  ten: 0.21,
   arch: [
-    [0.044, 0.36],
-    [0.107, 0.285],
-    [0.148, 0.185],
-    [0.168, 0.075],
-    [0.17, -0.05],
+    [0.04, 0.324],
+    [0.097, 0.264],
+    [0.131, 0.187],
+    [0.15, 0.105],
+    [0.158, 0.021],
   ],
   shape: 0.462,
 };
@@ -87,8 +90,8 @@ export function createLayout(aspect: number, away = 0, home = 0, behindUs = 1, o
   // The ten belong to the same room, so they come nearer together with him.
   const scale = height / (far.krishna * size);
   const tenHeight = far.ten * Math.min(1, size) * scale;
-  // A wide screen gives the ten more room to the sides
-  const across = Math.min(aspect >= 1.2 ? 1.2 : Infinity, aspect / far.shape) * scale;
+  // However wide the screen is, they stay near him
+  const across = Math.min(aspect >= 1.2 ? 1 : Infinity, aspect / far.shape) * scale;
   const up = (aspect >= 1.2 ? 1 : Math.min(1, size)) * scale;
   // Traditional order: up on the left side from Matsya to Vamana, down on the right side from Parashurama to
   // Kalki.
@@ -100,7 +103,7 @@ export function createLayout(aspect: number, away = 0, home = 0, behindUs = 1, o
     const comes = LANDS(Math.min(1, Math.max(0, opens * 1.4 - pair * 0.1)));
     const [faceX, faceY] = far.arch[pair];
     const lean = -side * LEANS * Math.atan2(faceX, faceY) * comes;
-    const reach = mix(0.72, 1, comes);
+    const reach = mix(0.2, 1, comes);
     // His face has its place in the arch, and his body hangs from it
     const [ownX, ownY] = FACES[i];
     const toFaceX = (ownX - 0.5) * AVATAR_SHAPE * tenHeight * (isMirrored(i) ? -1 : 1);
@@ -129,7 +132,7 @@ export function createLayout(aspect: number, away = 0, home = 0, behindUs = 1, o
     wheel: { y: mix(halo, mix(face.y, behind.y, behindUs), home), radius: radius * (1 - 0.72 * home * home) },
     // His heart always stays in the same place of him
     krishna: { x: BODY * height, y: heart - HEART * height, width: height * KRISHNA_SHAPE, height },
-    alone: radius * 1.4, // the height of one of the ten while he is alone in the middle of the wheel
+    alone: radius * 1.72, // the height of one of the ten while he is alone in the middle of the wheel
     face,
     behind, // the point between his great eyes, and how wide the picture of his face is
   };

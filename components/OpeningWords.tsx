@@ -17,18 +17,35 @@ const WORDS = [
   { lang: "ta", font: tamil, why: "சிறந்த அனுபவத்திற்கு", what: "மெதுவாக ஸ்க்ரோல் செய்யுங்கள்" },
 ];
 
-// The words before the film, written on the dark in the gold of his tilak.
+// The words before the film, written in the gold of his tilak. Behind them his wheel turns slowly, until the film is
+// ready.
 export function OpeningWords({ ref }: { ref: Ref<HTMLDivElement> }) {
   return (
     // The status in KrishnaFilm.tsx says the same to a screen reader, without five languages at once
-    <div ref={ref} className={styles.words} aria-hidden="true">
-      {WORDS.map(({ lang, font, why, what }, turn) => (
-        <p key={lang} lang={lang} className={font.className} style={{ "--turn": turn } as CSSProperties}>
-          <span className={styles.gold}>
-            <span>{why}</span> <span>{what}</span>
-          </span>
-        </p>
-      ))}
+    <div
+      ref={ref}
+      aria-hidden="true"
+      // An iPhone only sends a click for a tap on something that looks clickable
+      className={`${styles.words} fixed inset-x-0 top-0 grid h-dvh cursor-pointer place-items-center overflow-hidden px-6 perspective-[1200px]`}
+    >
+      <div className={`${styles.wheel} relative col-start-1 row-start-1 aspect-square w-[min(94vw,90dvh)]`}>
+        <div className={`${styles.disc} absolute inset-0`} />
+        <div className={`${styles.light} absolute inset-0 rounded-full`} />
+      </div>
+      <div className={`${styles.text} relative col-start-1 row-start-1 grid place-items-center`}>
+        {WORDS.map(({ lang, font, why, what }, turn) => (
+          <p
+            key={lang}
+            lang={lang}
+            className={`${font.className} relative col-start-1 row-start-1 max-w-[min(74vw,66dvh)] text-center text-[clamp(18px,1.9vw,36px)] leading-[1.75] font-light text-balance [font-stretch:125%] lang-en:tracking-[0.16em] lang-en:uppercase`}
+            style={{ "--turn": turn } as CSSProperties}
+          >
+            <span className={`${styles.gold} block`}>
+              <span className="block">{why}</span> <span className="block">{what}</span>
+            </span>
+          </p>
+        ))}
+      </div>
     </div>
   );
 }
@@ -37,7 +54,10 @@ export function OpeningWords({ ref }: { ref: Ref<HTMLDivElement> }) {
 export function wordsAreOver(words: HTMLElement, leave: AbortSignal) {
   return new Promise<void>((resolve) => {
     // On a slow connection they can be over before this runs, so it asks the animation and waits for no event
-    const passing = words.lastElementChild!.getAnimations().map((animation) => animation.finished);
+    const passing = words
+      .querySelector("p:last-child")!
+      .getAnimations()
+      .map((animation) => animation.finished);
     Promise.all(passing).then(
       () => resolve(),
       () => {},
@@ -49,4 +69,10 @@ export function wordsAreOver(words: HTMLElement, leave: AbortSignal) {
     if (leave.aborted) goOn();
     else leave.addEventListener("abort", goOn, { once: true });
   });
+}
+
+// The wheel gets small and goes into the point between his eyes, where the film begins.
+export function wheelGoesHome(words: HTMLElement) {
+  words.dataset.home = "true";
+  return new Promise<void>((resolve) => setTimeout(resolve, 1500)); // the same as in OpeningWords.module.css
 }

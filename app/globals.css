@@ -1,17 +1,13 @@
+@import "tailwindcss";
+
 /* The curves of every movement in the page itself. The film has its own in lib/krishna/timeline.ts. */
 :root {
   --ease-arrive: cubic-bezier(0.23, 1, 0.32, 1); /* comes in and settles */
   --ease-climb: cubic-bezier(0.645, 0.045, 0.355, 1); /* light that comes and goes */
 }
 
-* {
-  box-sizing: border-box;
-}
-
 html {
   background: black;
 }
 
-body {
-  margin: 0;
-}
+@custom-variant lang-en (&:lang(en));

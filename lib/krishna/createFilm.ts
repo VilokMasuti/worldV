@@ -5,15 +5,7 @@ import { nextFrame } from "./breathe";
 import { createSpring } from "./springs";
 import { createFace } from "./objects/face";
 import { createFigures } from "./objects/figures";
-import {
-  createState,
-  createTimeline,
-  FIRST_OF_TEN,
-  KRISHNA_SCENE,
-  LIGHT_SCENE,
-  TEN_SCENE,
-  WHEEL_SCENE,
-} from "./timeline";
+import { createState, createTimeline, FIRST_OF_TEN, KRISHNA_SCENE, TEN_SCENE, WHEEL_SCENE } from "./timeline";
 import { createLens } from "./objects/lens";
 import { createLayout } from "./layout";
 import { around, fastestAt, heave, LEAST_PULL, tighten } from "./scroll/scrollMath";
@@ -56,7 +48,7 @@ export async function createFilm(canvas: HTMLCanvasElement, options: { isSmallDe
   renderer.setClearColor(0x000000, 1);
   const shared = createShared();
   const state = createState();
-  const { timeline, ends, rests, hero } = createTimeline(state);
+  const { timeline, ends, rests, slow } = createTimeline(state);
   const lens = createLens(shared);
   const isSmall = options.isSmallDevice || isWeak;
   const camera = new THREE.Camera();
@@ -129,7 +121,7 @@ export async function createFilm(canvas: HTMLCanvasElement, options: { isSmallDe
     shared.uDark.value = state.dark;
     shared.uLamp.value.set(lampX.move(goal.x, seconds), lampY.move(goal.y, seconds), state.lamp * strength);
     const eyes = face.update(aspect, seconds, hand);
-    const crowd = figures.update(layout, turns.move((hand?.x ?? 0) * 1.1 + bends * 0.7, seconds));
+    const crowd = figures.update(layout, turns.move(bends * 0.7, seconds));
     wheel.update(layout, seconds, push.move(bends * 0.42, seconds), crowd);
     statues.update(layout, ring.move(bends * 0.1, seconds));
     sparks.update(layout, bodies, aspect, rush);
@@ -182,15 +174,7 @@ export async function createFilm(canvas: HTMLCanvasElement, options: { isSmallDe
         renderer.initTexture(value);
       }
     const [awake, ten, krishna] = [0, FIRST_OF_TEN, KRISHNA_SCENE].map((scene) => ends[scene]);
-    for (const second of [
-      awake,
-      ten,
-      krishna,
-      ends[TEN_SCENE] - 4,
-      ends[LIGHT_SCENE],
-      ends[WHEEL_SCENE],
-      0,
-    ]) {
+    for (const second of [awake, ten, krishna, ends[TEN_SCENE] - 4, ends[WHEEL_SCENE], 0]) {
       await nextFrame();
       timeline.time(second);
       arrange(0, 0);
@@ -235,7 +219,7 @@ export async function createFilm(canvas: HTMLCanvasElement, options: { isSmallDe
       if (isOpening) time = Math.min(ends[0], time + seconds * (isHurried ? HURRIED : 1));
       else if (seconds) {
         behind = isPulled ? tighten(behind, scrolled) : behind + scrolled;
-        speed = heave(speed, behind, isPulled ? 0 : scrolled / seconds, seconds, fastestAt(time, hero));
+        speed = heave(speed, behind, isPulled ? 0 : scrolled / seconds, seconds, fastestAt(time, slow));
         // The last bit of the way, or it would never quite arrive
         const isThere = !scrolled && Math.abs(behind) < 0.0005 && Math.abs(speed) < 0.005;
         moved = isThere ? behind : speed * seconds;

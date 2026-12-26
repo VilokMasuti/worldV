@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { lifeOf, type State } from "../timeline";
-import { AVATAR_SHAPE, FACES, type Layout } from "../layout";
+import { ALONE, AVATAR_SHAPE, FACES, type Layout } from "../layout";
 import { COMMON, createPicture, loadPicture, METAL, PLACED, READABLE, type Shared } from "./surface";
 
 // The ten while they come alone, and Krishna. Each of the ten is woven out of golden threads in front of the
@@ -55,15 +55,16 @@ export async function createFigures(shared: Shared, state: State, isSmallDevice:
     // Gives back how much stands in front of the wheel.
     // `turned` is how far the visitor turns them.
     update(layout: Layout, turned: number) {
-      const { wheel, alone: size } = layout;
+      const { wheel } = layout;
       const life = lifeOf(state.turn);
+      const size = layout.alone * ALONE[life.avatar] * life.near;
       avatar.uCell.value.set(life.avatar % 5, life.avatar < 5 ? 1 : 0, 1 / 5, 1 / 2);
       avatar.uFace.value.set(FACES[life.avatar][0], FACES[life.avatar][1]);
       avatar.uPlace.value.set(0, wheel.y, size * AVATAR_SHAPE, size);
       avatar.uHeart.value.set(wheel.y, wheel.radius);
       avatar.uOut.value = life.out;
       avatar.uSide.value = life.side;
-      avatar.uYaw.value = 0.35 * Math.sin(shared.uTime.value * 0.55) + turned + life.swing;
+      avatar.uYaw.value = turned + life.swing;
       alone.visible = life.out > 0;
 
       const { x, y, width, height } = layout.krishna;
@@ -138,7 +139,8 @@ const ONE_OF_TEN = /* glsl */ `
     vec2 fromHeart = placeOnScreen() - vec2(0.0, uHeart.x);
     vec3 mirror = reflect(-normalize(vec3(-fromHeart * 0.5, 1.0)), surface);
 
-    // He is no picture and no metal. He is a web of golden threads, and where he is formed they burn.
+    // Golden threads weave him, and then he is a statue of gold: the painted light and shadow of his picture stay,
+    // so his face and his muscles can be read.
     float form = formOf(at, blur), face = faceAt(at);
     vec2 on = at * vec2(0.625, 1.0) + slope * 0.012 + vec2(uCell.x * 0.37 + uCell.y * 0.21, uTime * 0.006);
     float coarse = threadsAt(on * 1.7, pixel * 1.7), fine = threadsAt(on * 4.6 + 0.3, pixel * 4.6);
@@ -147,10 +149,13 @@ const ONE_OF_TEN = /* glsl */ `
     float pulse = pow(0.5 + 0.5 * sin(at.y * 11.0 + sin(at.x * 7.0) * 1.6 - uTime * 1.5), 6.0);
     float edge = (1.0 - smoothstep(0.30, 0.95, shapeAt(at, blur + 2.2)));
     float key = window(mirror, vec3(uSide * 0.9, 0.62, 0.60), 5.0, 0.4);
-    float burns = smoothstep(0.34, 0.88, form);
-    float strength = threads * (0.045 + 0.46 * burns + 0.14 * edge) * (1.0 - 0.5 * face)
-      + burns * burns * (0.045 + 0.24 * face) * (0.55 + 0.6 * key) + threads * pulse * 0.05;
-    vec3 light = mix(vec3(1.0, 0.44, 0.10), vec3(1.0, 0.74, 0.38), smoothstep(0.15, 1.1, strength)) * strength;
+    float burns = mix(smoothstep(0.34, 0.88, form), smoothstep(0.12, 0.95, form), face);
+    float weaves = 1.0 - smoothstep(0.55, 1.0, uOut);
+    float statue = 0.012 + 1.15 * pow(form, 2.3) * (0.62 + 0.75 * key);
+    float web = threads * (0.045 + 0.46 * burns + 0.14 * edge);
+    float strength = mix(statue * mix(0.86 + 0.22 * fine, 1.0, face) + threads * (0.05 * edge + 0.03 * pulse) * (1.0 - face),
+      web, weaves * (1.0 - 0.7 * face));
+    vec3 light = mix(vec3(1.0, 0.40, 0.09), vec3(1.0, 0.78, 0.44), smoothstep(0.05, 0.9, strength)) * strength;
     light += vec3(1.0, 0.70, 0.36) * burns * uLamp.z * 0.16
       / (1.0 + 14.0 * dot(uLamp.xy - placeOnScreen(), uLamp.xy - placeOnScreen()));
 
@@ -160,8 +165,8 @@ const ONE_OF_TEN = /* glsl */ `
     float woven = uOut * 1.10 - order;
     light += vec3(1.0, 0.62, 0.26) * exp(-woven * woven / 0.0035) * (0.25 + 0.5 * threads) * step(uOut, 0.999);
     light *= 1.0 - uDark;
-    // Between the threads the silver behind him can still be guessed
-    float here = body * smoothstep(0.0, 0.10, woven) * mix(0.55, 1.0, smoothstep(0.03, 0.30, strength));
+    // While he is woven, the silver behind him can still be guessed between the threads
+    float here = body * smoothstep(0.0, 0.10, woven) * mix(1.0, 0.55 + 0.45 * smoothstep(0.03, 0.30, strength), weaves);
     // The wheel lies in his shadow, or its engraving would shine through him
     float shadow = smoothstep(0.05, 0.75, shapeAt(vAt, 5.0)) * 0.80 * uOut * uOut;
     if (max(here, shadow) < 0.003) discard;

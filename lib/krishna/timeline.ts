@@ -28,6 +28,7 @@ export function createState() {
     forge: 1,
     // How far the film itself has turned the wheel, in radians. The scroll holds the wheel in its hand
     turned: 0,
+    gold: 0, // 0: the wheel is silver. 1: it is gold
     spin: 0, // how fast the wheel turns by itself. 1 is its calm speed
     dark: 0, // 1: the night has swallowed everything except for eyes
     // Whose turn it is in the middle of the wheel: 0 to 1 is Matsya, 1 to 2 is Kurma, up to 10. See lifeOf
@@ -55,9 +56,8 @@ export type State = ReturnType<typeof createState>;
 export const FIRST_OF_TEN = 2;
 export const KRISHNA_SCENE = 12;
 export const TEN_SCENE = 13;
-export const LIGHT_SCENE = 14;
-export const WHEEL_SCENE = 15;
-export const SCENES = 17;
+export const WHEEL_SCENE = 14;
+export const SCENES = 16;
 
 const GAP = 0.05; // seconds between two scenes, where nothing changes
 
@@ -131,6 +131,7 @@ export function createTimeline(state: State) {
   // 4. Then Krishna, as stone. The colour climbs over him. The night swallows everything, his eyes open alone
   // in it, and then all of it burns at once.
   change({ krishna: 1 }, 0.2, 2.6);
+  change({ gold: 1 }, 0.4, 3.6);
   change({ turned: ROLLED }, 0, 12.4, GOES); // the wheel is heavy, so it rolls out slowly
   change({ side: 0.8 }, 0.2, 6.0);
   change({ colour: 1 }, 2.6, 4.6, "power1.inOut");
@@ -146,7 +147,8 @@ export function createTimeline(state: State) {
 
   // 5. The wheel turns faster and heavier until it cannot hold itself any longer. Ring by ring it becomes light,
   // until nothing of it is left. The stars come, and go out again.
-  // In complete darkness the light becomes the ten, all their faces in one arch behind him: his Vishwarupa.
+  // In complete darkness the light becomes the ten, all of them at his back and their faces around his: his
+  // Vishwarupa. Then it stands still, also for somebody who scrolls on.
   change({ turned: THROWN }, 0, 8.6, "power1.inOut");
   change({ face: 0, gaze: 0 }, 0.6, 3.2);
   change({ sky: 0.8 }, 1.0, 2.6);
@@ -157,18 +159,17 @@ export function createTimeline(state: State) {
   change({ sky: 0 }, 4.2, 3.0);
   change({ opens: 1 }, 4.6, 5.0, "none");
   change({ cast: 1 }, 5.0, 4.0, "none");
-  rest(10.8);
+  // Below the waist they are light, and it runs into his back
+  change({ loose: 0.44 }, 8.5, 3.0);
+  change({ feed: 1 }, 8.6, 3.0, "power1.in");
+  const vishwarupa = { from: start + 11.7, to: start + 13.5 };
+  rest(13.5);
 
-  // 6. From the feet up they become light, and the light runs into his heart.
-  change({ loose: 0.5 }, 0, 4.4);
-  change({ feed: 1 }, 0.2, 3.4, "power1.in");
-  change({ burn: 0.7 }, 1.6, 2.6);
-  rest(5.4);
-
-  // 7. All of them go into him. Only when he has all their light, the wheel comes out of his heart and stands
+  // 6. All of them go into him. Only when he has all their light, the wheel comes out of his heart and stands
   // behind him, ring by ring from the lotus to the blades. It turns three spokes further and strikes into its
   // place, and with this blow the stars are there again.
   change({ loose: 1 }, 0, 3.2, "power1.inOut");
+  change({ opens: 0 }, 0, 3.8, HEAVY); // they fold back into his back
   change({ drained: 1 }, 1.2, 3.4, "power1.in");
   change({ burn: 1 }, 2.4, 2.2);
   change({ wheel: 0.95 }, 3.6, 1.2);
@@ -181,7 +182,7 @@ export function createTimeline(state: State) {
   change({ burn: 0.35 }, 7.0, 3.4);
   rest(11.2);
 
-  // 8. We come back to him, the stars go back into his skin, and his great eyes are there again.
+  // 7. We come back to him, the stars go back into his skin, and his great eyes are there again.
   change({ away: 0 }, 0.7, 4.8, HEAVY);
   change({ sky: 0 }, 1.1, 3.8);
   change({ face: 0.17, gaze: 0.8 }, 2.3, 3.2);
@@ -214,6 +215,7 @@ export function createTimeline(state: State) {
       blow: 0,
       turned: 0,
       wheel: 0,
+      gold: 0,
       forge: 1,
       home: 0,
       sweep: -2.7,
@@ -223,7 +225,7 @@ export function createTimeline(state: State) {
   rest(13.5);
 
   const rests = ends.filter((_, scene) => scene !== FIRST_OF_TEN - 1);
-  return { timeline, ends, hero, rests: [...rests, ...between].sort((a, b) => a - b) };
+  return { timeline, ends, slow: [hero, vishwarupa], rests: [...rests, ...between].sort((a, b) => a - b) };
 }
 
 const strikes = springEase(0.38);
@@ -243,6 +245,8 @@ export function lifeOf(turn: number) {
     out: soft(0, 0.4, share) * (1 - soft(0.8, 1, share)),
     isLeaving: share > 0.6,
     side: share * 2.4 - 1.2,
+    // He comes forward out of the depth of the wheel, a little over his place, and later goes back into it
+    near: 0.45 + 0.55 * strikes(Math.min(1, share / 0.6)) - 0.4 * soft(0.8, 1, share),
     // He comes turned to the side, and swings into his place like something heavy
     swing: 1.3 * (1 - strikes(Math.min(1, share / 0.6))),
   };

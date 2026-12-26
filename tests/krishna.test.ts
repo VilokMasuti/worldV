@@ -7,14 +7,13 @@ import {
   FIRST_OF_TEN,
   KRISHNA_SCENE,
   lifeOf,
-  LIGHT_SCENE,
   ringOf,
   SCENES,
   TEN_SCENE,
   WHEEL_SCENE,
   type State,
 } from "../lib/krishna/timeline.ts";
-import { AVATAR_SHAPE, createLayout } from "../lib/krishna/layout.ts";
+import { AVATAR_SHAPE, createLayout, FACES, isMirrored } from "../lib/krishna/layout.ts";
 import { createCue } from "../lib/krishna/sound.ts";
 import { around, fastestAt, glide, heave, nextRest, tighten } from "../lib/krishna/scroll/scrollMath.ts";
 
@@ -69,6 +68,7 @@ test("the light never jumps", () => {
     "drained",
     "cast",
     "opens",
+    "gold",
     "near",
   ] as const;
   let before: State | undefined;
@@ -103,7 +103,7 @@ test("the ten come alone, one after the other and in their order, and Krishna on
   watch(1, KRISHNA_SCENE, (now) => {
     const { avatar, out } = lifeOf(now.turn);
     if (out > 0.5 && seen.at(-1) !== avatar) seen.push(avatar);
-    if (out > 0) assert.equal(now.krishna, 0);
+    if (out > 0) assert.deepEqual([now.krishna, now.gold], [0, 0], "the wheel is silver behind them");
   });
   assert.deepEqual(seen, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   assert.equal(lifeOf(10).out, 0);
@@ -127,14 +127,12 @@ test("one light: the wheel becomes the ten in complete darkness, and it only com
     [state.forge, state.sky, state.face, state.gaze, state.cast, state.opens, state.away, state.krishna],
     [0, 0, 0, 0, 1, 1, 1, 1],
   );
-  watch(TEN_SCENE, LIGHT_SCENE, (now) => assert.deepEqual([now.forge, now.sky], [0, 0]));
-  timeline.time(ends[LIGHT_SCENE]);
   assert.ok(state.loose > 0.4 && state.loose < 0.6 && state.feed === 1, "half light, and still known");
-  watch(LIGHT_SCENE, WHEEL_SCENE, (now) => {
+  watch(TEN_SCENE, WHEEL_SCENE, (now) => {
     if (now.forge > 0 || now.sky > 0) assert.ok(now.loose === 1 && now.drained === 1);
   });
   timeline.time(ends[WHEEL_SCENE]);
-  assert.deepEqual([state.wheel, state.forge, state.sky, state.blow], [0.95, 1, 1, 1]);
+  assert.deepEqual([state.wheel, state.forge, state.sky, state.blow, state.gold], [0.95, 1, 1, 1, 1]);
 });
 
 test("the rings of the wheel come from the lotus to the blades, and strike a little over their place like metal", () => {
@@ -196,7 +194,7 @@ test("the film is heavy: it starts slowly, the rope gets tight, and it goes on o
   for (let picture = 0; picture < 300; picture++) {
     // the hardest throw: two seconds of the film in every picture
     behind = tighten(behind, 2);
-    speed = heave(speed, behind, 0, 1 / 60, fastestAt(20, hero));
+    speed = heave(speed, behind, 0, 1 / 60, fastestAt(20, [hero]));
     first ||= speed;
     behind -= speed / 60;
     assert.ok(speed > 0 && speed <= 2.6 && behind <= 1.5);
@@ -216,7 +214,7 @@ test("a scroll that carries itself on brings the film exactly to its picture, al
       const scrolled = (next - share) * 10;
       share = next;
       behind += scrolled;
-      speed = heave(speed, behind, scrolled * rate, 1 / rate, fastestAt(time, hero));
+      speed = heave(speed, behind, scrolled * rate, 1 / rate, fastestAt(time, [hero]));
       if (time > hero.from && time < hero.to) assert.ok(speed <= 0.8 + 1e-9);
       behind -= speed / rate;
       time += speed / rate;
@@ -272,35 +270,37 @@ test("on a phone and a tablet both of his great eyes are whole, near and far", (
   }
 });
 
-test("with room for the ten, everybody is on every screen, in the traditional order, and has a place of his own", () => {
+test("all ten stand around him, no body covers a face, every face is on every screen and has a place of its own", () => {
   for (const aspect of SHAPES) {
     const { ten, wheel, krishna, heart } = createLayout(aspect, 1);
-    const tenHeight = ten[0].height;
-    ten.forEach((one, i) => {
-      assert.ok(
-        Math.abs(one.x) + tenHeight * AVATAR_SHAPE * 0.46 < aspect / 2 + 0.01,
-        `${i} is cut at the side at ${aspect}`,
-      );
-      assert.ok(
-        one.y + tenHeight * 0.48 < 1 && one.y - tenHeight * 0.48 > 0,
-        `${i} is cut above or below at ${aspect}`,
-      );
-      ten
+    const size = ten[0].height;
+    // From a place in his picture to the screen
+    const onScreen = (i: number, x: number, y: number) => {
+      const { lean } = ten[i];
+      const ownX = (x - 0.5) * AVATAR_SHAPE * size * (isMirrored(i) ? -1 : 1);
+      const ownY = (y - 0.5) * size;
+      return {
+        x: ten[i].x + ownX * Math.cos(lean) - ownY * Math.sin(lean),
+        y: ten[i].y + ownX * Math.sin(lean) + ownY * Math.cos(lean),
+      };
+    };
+    const faces = FACES.map(([x, y], i) => onScreen(i, x, y));
+    faces.forEach((face, i) => {
+      assert.ok(Math.abs(face.x) + size * 0.12 < aspect / 2, `${i} is cut at the side at ${aspect}`);
+      assert.ok(face.y + size * 0.12 < 1 && face.y > heart, `${i} is cut above or too low at ${aspect}`);
+      faces
         .slice(i + 1)
         .forEach((other, k) =>
           assert.ok(
-            Math.hypot((one.x - other.x) * 1.25, one.y - other.y) > tenHeight * 0.42,
+            Math.hypot(face.x - other.x, face.y - other.y) > size * 0.36,
             `${i} and ${i + 1 + k} at ${aspect}`,
           ),
         );
     });
     for (let i = 0; i < 4; i++)
-      assert.ok(ten[i].x < 0 && ten[i].y < ten[i + 1].y && ten[i + 5].x > 0 && ten[i + 5].y > ten[i + 6].y);
+      assert.ok(faces[i].x < 0 && faces[i].y < faces[i + 1].y && faces[i + 5].y > faces[i + 6].y);
     assert.ok(
-      wheel.y + wheel.radius < 1 &&
-        wheel.radius < aspect / 2 &&
-        krishna.y - krishna.height * 0.422 > 0 &&
-        heart > 0.3,
+      wheel.y + wheel.radius < 1 && wheel.radius < aspect / 2 && krishna.y - krishna.height * 0.422 > 0,
       `at ${aspect}`,
     );
   }
@@ -334,6 +334,19 @@ test("the wheel comes out of his tilak, and at the end its light goes back into 
     if (state.tilak > 0) assert.ok(state.home > 0.99 || state.wheel === 0, "first the wheel comes home");
   });
   watch(0, 1, (state) => assert.ok(state.wheel < 0.6 || state.tilak < 0.1));
+});
+
+test("all ten stand still around him for two seconds, also for the fastest scroll", () => {
+  const state = createState();
+  const { timeline, slow } = createTimeline(state);
+  const { from, to } = slow[1];
+  let seconds = 0;
+  for (let time = from + 0.01; time < to; time += 0.01) {
+    timeline.time(time);
+    assert.deepEqual([state.opens, state.cast, state.loose, state.sky, state.forge], [1, 1, 0.44, 0, 0]);
+    seconds += 0.01 / fastestAt(time, slow);
+  }
+  assert.ok(seconds >= 2, `only ${seconds}`);
 });
 
 test("a spring reaches its goal and rests there", () => {
