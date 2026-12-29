@@ -60,7 +60,7 @@ const softFrag = /* glsl */ `
 
 // The rows of stones, for the wall
 const ROWS = /* glsl */ `
-  uniform highp sampler2DArray uStones, uGolden; uniform float uHush; uniform vec3 uWell; uniform float uFirst, uSoft, uEmpty[10]; // uFirst: the first stone of the ten, uEmpty: which of them have left their niche, uSoft: how far the wall is out of focus
+  uniform highp sampler2DArray uStones, uGolden; uniform float uHush; uniform vec3 uWell; uniform float uFirst, uEmpty[10]; // uFirst: the first stone of the ten, uEmpty: in which niches a golden statue stands instead of the carving
   uniform vec4 uSpins; uniform float uInto, uTop, uPixel; // uPixel is how large one pixel is at the distance 1
   const float R = ${WELL.radius.toFixed(2)}, SHAPE = ${(STONE.high / STONE.wide).toFixed(4)}, SMALL = ${WELL.small.toFixed(1)}, LARGE = ${WELL.large.toFixed(1)};
   const float LOW = 6.2831853 * R / SMALL * SHAPE, TALL = 6.2831853 * R / LARGE * SHAPE, REST = 6.2831853 * R / LARGE * 0.3125, MOST = 0.14 * 6.2831853 * R / LARGE; // MOST is how far the carving can stand out
@@ -142,7 +142,7 @@ const sceneFrag = /* glsl */ `
     vec2 hit = -c_ / (b_ + sqrt(max(b_ * b_ - a_ * c_, 0.0))); float near_ = hit.x, far_ = hit.y, k_ = slope.y;
     if (part(ray.y * far_) < 0.02) return beyond;
     // Up there we see the stones from their edge, so one pixel covers more of them
-    float seen = exp2(uSoft) * uPixel * far_ / length(dir) / sqrt(clamp(flat_ + k_ * k_, 0.05, 1.0));
+    float seen = uPixel * far_ / length(dir) / sqrt(clamp(flat_ + k_ * k_, 0.05, 1.0));
     // Where we really hit the carving: first in steps, then exactly
     float t = near_, before = near_, shell = far_ - near_;
     for (int i = 0; i < STEPS_; i++) {
@@ -345,7 +345,7 @@ export function createTemple({ body, shape, deep, stones, golden, chakra, isSmal
   const scene = fsMaterial(sceneFrag.replace("RAYS_", isSmall ? "1" : "3").replace("STEPS_", isSmall ? "150" : "260"), { // the shadows on the wall are the dearest part, a phone gets fewer rays and steps
     ...shared,
     uShape: V(shape), uDeep: V(deep), uStones: V(stones), uWell: V(new THREE.Vector3(0.92, 2.8, 0.7)), uLow: V(1.0), uAim: V(0.15),
-    uTen: V(Array.from({ length: 10 }, () => new THREE.Vector4())), uHush: V(0), uFirst: V(0), uSoft: V(0), uEmpty: V(new Array(10).fill(0)), uStruck: V(new THREE.Vector3()), uInto: V(11.0), uMatte: V(0.9), uDry: V(0.75), uFeather: V(7), uTop: V(WELL.top), uGild: V(7), uSleep: V(0.8), uBeyond: V(0.30),
+    uTen: V(Array.from({ length: 10 }, () => new THREE.Vector4())), uHush: V(0), uFirst: V(0), uEmpty: V(new Array(10).fill(0)), uStruck: V(new THREE.Vector3()), uInto: V(11.0), uMatte: V(0.9), uDry: V(0.75), uFeather: V(7), uTop: V(WELL.top), uGild: V(7), uSleep: V(0.8), uBeyond: V(0.30),
     uVeil: V(0.7), uSpins: V(new THREE.Vector4()), uDusk: V(0), uJump: V(0), uBlaze: V(0), uWheel: V(0), uStill: V(0), uTwin: V(new THREE.Vector2(-9, 0)), uSwing: V(new THREE.Vector2()),
     uPort: V(new THREE.Vector3(0.5, 0.5, 1)),
     uGolden: V(golden), uEdge: V(0.88),

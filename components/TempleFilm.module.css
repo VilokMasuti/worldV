@@ -1,7 +1,7 @@
 /* The way to scroll. The stage stays on the screen until the film is over, then the white page comes. */
 .film {
   position: relative;
-  height: 1796vh; /* 100 for the name, 1596 for the film and 100 for the stage itself, see OPENING in lib/temple/film.ts */
+  height: 1976vh; /* 100 for the name, 1776 for the film and 100 for the stage itself, see OPENING in lib/temple/film.ts */
 }
 /* The largest height of a phone's screen, so its address bar never changes the picture. */
 .stage {
@@ -10,7 +10,7 @@
   height: 100vh;
   height: 100lvh; /* where vh follows the address bar, this does not */
   overflow: hidden;
-  background: #050302;
+  background: black;
 }
 .picture,
 .still img {
@@ -56,6 +56,35 @@
   background: linear-gradient(transparent, rgb(231 226 214), transparent) 0 -34px / 1px 34px no-repeat
     rgb(231 226 214 / 0.18);
   animation: fall 2.4s var(--ease-climb) infinite;
+}
+/* For whoever has no time: quiet, in the other corner, at the height of the chakra. */
+.skip {
+  position: absolute;
+  left: max(8px, env(safe-area-inset-left));
+  bottom: 12px;
+  bottom: calc(100vh - 100svh + max(12px, env(safe-area-inset-bottom)));
+  display: grid;
+  place-items: center;
+  min-height: 48px; /* for a thumb */
+  padding-inline: 14px;
+  font-size: 13px;
+  color: rgb(214 178 116 / 0.8);
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 160ms var(--ease-arrive),
+    color 200ms ease;
+}
+.skip:active {
+  transform: scale(0.97);
+}
+.skip:focus-visible {
+  outline: 2px solid rgb(240 198 118);
+  outline-offset: -2px;
+}
+@media (hover: hover) and (pointer: fine) {
+  .skip:hover {
+    color: rgb(240 198 118);
+  }
 }
 /* The sound: a small chakra in the corner. Dim and still when it is silent, bright and turning while the song plays, see Chakra.tsx. */
 .sound {

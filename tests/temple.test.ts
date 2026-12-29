@@ -1,14 +1,15 @@
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import { test } from "node:test";
 import { FILM, heardAt, LONG, momentAt, OPENING, openingAt, partAt, SONG, speechAt, WEIGHT, WHITE, type Moment } from "../lib/temple/film.ts";
+import { frameAt, groupsFor } from "../lib/temple/recorded.ts";
 import { createPace, MOST_LINES } from "../lib/temple/pace.ts";
 import { dampingRatio, pull } from "../lib/temple/spring.ts";
 import { placeLetters } from "../lib/temple/title/letters.ts";
 import { createFall } from "../lib/temple/garden/fall.ts";
 import { placeGarden, toFace, toWorld } from "../lib/temple/garden/place.ts";
-import { avatarAt, backOf, climbOf, FIGURES, LARGE_ROW, settleTen, standsHome, tenOn, toScreen, type Look } from "../lib/temple/niches.ts";
-import { createTurns, dueAt, poseOf, STRIKES } from "../lib/temple/turns.ts";
+import { avatarAt, backOf, climbOf, FIGURES, LARGE_ROW, settleTen, standsHome, standsRound, tenOn, toScreen, type Look } from "../lib/temple/niches.ts";
+import { createTurns, dueAt, GILDS, JOINED, OUT, poseOf, STRIKES } from "../lib/temple/turns.ts";
 import { arrangeFibres, breathAt, gripAt, hangAt, HANDS, ropeOf } from "../lib/temple/web.ts";
 
 const STEP = 1 / LONG; // one hundredth of a screen
@@ -59,8 +60,8 @@ test("the name fills a phone and stands wide on a computer, always as a whole an
 
 test("the temple goes dark and wakes again before we leave it, and he looks at us before he closes his eyes", () => {
   for (const place of places) if (momentAt(place).dusk > 0) assert.equal(momentAt(place).dive, 1, `at ${place}`);
-  assert.equal(momentAt(330 / LONG).dusk, 1);
-  const { dive, lids, gaze, day } = momentAt(970 / LONG);
+  assert.equal(momentAt(280 / LONG).dusk, 1);
+  const { dive, lids, gaze, day } = momentAt(1230 / LONG);
   assert.deepEqual([dive, lids, gaze, day], [0, 1, 1, 0]);
 });
 
@@ -87,59 +88,73 @@ test("his eyes are closed before the white comes, everything is white before the
   assert.equal(partAt(WHITE), "white");
 });
 
-test("he speaks when all ten are at home, and not before the last one is, however fast the visitor was", () => {
-  assert.deepEqual([632, 722, 802].map((vh) => speechAt(vh / LONG)), ["waits", "said", "heard"]);
-  assert.deepEqual([632, 722, 802].map((vh) => speechAt(heardAt(vh / LONG, false))), ["waits", "waits", "heard"]);
-  assert.deepEqual([momentAt(722 / LONG).wires, momentAt(722 / LONG).taken], [1, 0]);
+test("every avatar has half a screen for himself, and nothing else holds the visitor for longer than one", () => {
+  const [[from], [to]] = FILM.wires, vh = (to - from) * LONG;
+  for (let avatar = 1; avatar < 10; avatar++) assert.ok(Math.abs((dueAt(avatar) - dueAt(avatar - 1)) * vh - 50) < 1);
+  assert.ok((1 - GILDS) * vh < 130 && places.filter((place) => speechAt(place) === "said").length <= 101);
+  const [[waterFrom], [waterTo]] = FILM.water; assert.ok((waterTo - waterFrom) * LONG <= 100.001);
 });
 
-// Plays the scene like the film does. at: where the scroll is at this second
+test("he speaks when all ten stand round him, and not before the last one does, however fast the visitor was", () => {
+  assert.deepEqual([892, 982, 1062].map((vh) => speechAt(vh / LONG)), ["waits", "said", "heard"]);
+  assert.deepEqual([892, 982, 1062].map((vh) => speechAt(heardAt(vh / LONG, false))), ["waits", "waits", "heard"]);
+  assert.deepEqual([momentAt(982 / LONG).wires, momentAt(982 / LONG).taken], [1, 0]);
+});
+
+// Plays the scene like the film does. at: where the scroll is at this second. The times say when each one strikes, when the wall is golden and when the first one steps out
 function play(at: (second: number) => { comes: number; gone?: number; isFar?: boolean }, seconds: number) {
-  const turns = createTurns(), starts: number[] = [], strikes: number[] = [], seen = new Array(10).fill(0); let mostLarge = 0, step = 0, jerk = 0;
+  const turns = createTurns(), strikes: number[] = [], seen = new Array(10).fill(0); let golden = Infinity, stepsOut = Infinity, step = 0, jerk = 0;
   for (let second = 0; second < seconds; second += 1 / 60) {
     const before = turns.ten.map((one) => ({ ...one })), { comes, gone = 0, isFar = false } = at(second); turns.step(1 / 60, comes, gone, isFar);
+    if (turns.state.gold > 0.7) golden = Math.min(golden, second);
+    if (turns.ten.some(({ way }) => way > JOINED)) stepsOut = Math.min(stepsOut, second);
+    if (turns.ten.some(({ way }) => way > JOINED)) assert.ok(turns.ten.every(({ way }) => way >= JOINED), "somebody steps out before all are joined");
     turns.ten.forEach((one, i) => {
-      if (before[i].way === 0 && one.way > 0) starts[i] ??= second;
       if (before[i].way < STRIKES && one.way >= STRIKES) strikes[i] ??= second;
-      seen[i] = Math.max(seen[i], poseOf(one).large); step = Math.max(step, Math.abs(one.way - before[i].way)); jerk = Math.max(jerk, Math.abs(one.speed - before[i].speed));
+      seen[i] = Math.max(seen[i], poseOf(one).comes); step = Math.max(step, Math.abs(one.way - before[i].way)); jerk = Math.max(jerk, Math.abs(one.speed - before[i].speed));
     });
-    mostLarge = Math.max(mostLarge, turns.ten.filter((one) => poseOf(one).large > 0.5).length);
   }
-  return { turns, starts, strikes, seen, mostLarge, step, jerk };
+  return { turns, strikes, seen, golden, stepsOut, step, jerk };
 }
 
-test("slowly scrolled, one avatar after the other comes, strikes and goes home", () => {
-  const { turns, starts, seen, mostLarge } = play((second) => ({ comes: Math.min(1, second / 25) }), 29);
-  assert.ok(turns.isHome() && mostLarge === 1 && seen.every((large) => large > 0.98));
-  starts.forEach((start, avatar) => assert.ok(Math.abs(start - dueAt(avatar) * 25) < 0.1, `${avatar}: ${start}`));
+test("slowly scrolled, one after the other joins him from the wall, then the wall turns golden, and only then all ten step out", () => {
+  const { turns, strikes, golden, stepsOut } = play((second) => ({ comes: Math.min(1, second / 25) }), 29);
+  assert.ok(turns.isRound() && turns.state.gold === 1);
+  strikes.slice(1).forEach((strike, i) => assert.ok(strike > strikes[i]));
+  assert.ok(strikes.length === 10 && strikes[9] < golden && golden < stepsOut, `${strikes[9]} ${golden} ${stepsOut}`);
 });
 
-test("in a fling every avatar is still seen large and strikes, a quarter of a second apart, and never more than two are large", () => {
-  const { turns, starts, strikes, seen, mostLarge, step } = play(() => ({ comes: 1 }), 5);
-  assert.ok(turns.isHome() && mostLarge <= 2 && step < 0.13 && seen.every((large) => large > 0.95), `${mostLarge} ${step} ${seen}`);
-  strikes.forEach((strike, avatar) => assert.ok(strike - starts[avatar] < 0.47, `${avatar}: ${strike - starts[avatar]}`));
-  starts.slice(1).forEach((start, i) => assert.ok(start - starts[i] > 0.2 && start - starts[i] < 0.35));
+test("in a fling all of it is still seen in the same order, and it takes less than five seconds", () => {
+  const { turns, strikes, golden, stepsOut, step } = play(() => ({ comes: 1 }), 5);
+  assert.ok(turns.isRound() && step < 0.13 && strikes[9] < golden && golden < stepsOut, `${step} ${strikes[9]} ${golden} ${stepsOut}`);
+  strikes.slice(1).forEach((strike, i) => assert.ok(strike - strikes[i] > 0.05));
 });
 
 test("scrolling back undoes it in the opposite order, and turning round halfway keeps his place and is no jerk", () => {
-  const { turns, seen, mostLarge, step } = play((second) => ({ comes: second < 5 ? 1 : 0 }), 10);
-  assert.ok(!turns.isThere() && mostLarge <= 2 && step < 0.13 && seen.every((large) => large > 0.95));
+  const { turns, seen, step } = play((second) => ({ comes: second < 5 ? 1 : 0 }), 10);
+  assert.ok(!turns.isThere() && turns.state.gold === 0 && step < 0.13 && seen.every((comes) => comes > 0.98));
   const { turns: turned, step: way, jerk } = play((second) => ({ comes: second < 0.6 ? 0.02 : 0 }), 3);
-  assert.ok(!turned.isThere() && way < 0.03 && jerk < 0.7, `${way} ${jerk}`);
+  assert.ok(!turned.isThere() && way < 0.13 && jerk < 2.6, `${way} ${jerk}`);
 });
 
-test("who is far past them sees them at home at once, without a flight, and who comes back finds them there", () => {
-  const { turns, seen } = play((second) => ({ comes: 1, gone: second < 2 ? 0.01 : 1, isFar: true }), 1);
-  assert.ok(turns.isHome() && seen.every((large) => large === 0));
+test("wherever the visitor stops, everything comes to rest where the scroll says, forwards and backwards", () => {
+  for (const from of [0, 1]) for (const [comes, way, gold] of [[0, 0, 0], [0.79, JOINED, 0], [0.86, JOINED, 1], [1, OUT, 1]]) {
+    const { turns } = play((second) => ({ comes: second < 5 ? from : comes }), 15);
+    assert.ok(turns.ten.every((one) => one.way === way) && turns.state.gold === gold, `from ${from} to ${comes}: ${turns.ten.map((one) => one.way)} ${turns.state.gold}`);
+  }
+});
+
+test("who is far past them finds them round him when he comes back", () => {
+  assert.ok(play((second) => ({ comes: 1, gone: second < 2 ? 0.01 : 1, isFar: true }), 3).turns.isRound());
   const back = play((second) => ({ comes: 1, gone: second < 6 ? 1 : 0, isFar: second < 6 }), 9).turns;
-  assert.ok(back.isHome() && back.ten.every(({ gone }) => gone === 0));
+  assert.ok(back.isRound() && back.ten.every(({ gone }) => gone === 0));
 });
 
-test("on every visit his ten stand in the same places round him, all on the screen, and no stream crosses another avatar", () => {
+test("on every visit his ten stand in the same places, in the wall and round him, all on the screen, and no stream crosses another avatar", () => {
   assert.deepEqual([...tenOn(0).map((stone) => LARGE_ROW[stone])], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
   const at = new Float32Array(3);
   for (const { aspect, tall, eye, wellX, zoom, y } of [
-    { aspect: 16 / 9, tall: 0.47, eye: { x: 0, y: 0.10, z: 2.35 }, wellX: 1.0894, zoom: 0.754, y: 0.452 }, { aspect: 390 / 844, tall: 0.75, eye: { x: 0, y: 0.06, z: 2.15 }, wellX: 1.0249, zoom: 0.661, y: 0.492 }]) {
+    { aspect: 16 / 9, tall: 0.47, eye: { x: 0, y: 0.10, z: 2.35 }, wellX: 1.0894, zoom: 0.754, y: 0.452 }, { aspect: 390 / 844, tall: 0.75, eye: { x: 0, y: 0.06, z: 2.15 }, wellX: 1.0249, zoom: 0.70, y: 0.492 }]) {
     const look: Look = { eye, tan: { x: tall * aspect, y: tall }, shift: (0.5 - eye.y) / (eye.z - 0.75) }; let first: number[] | undefined;
     for (const [spin, high] of [[0, -20], [3, -20.7], [11, -23], [1, 40]]) {
       const well = { x: wellX, y: 1.2, z: high }, { turn, turns, rises } = settleTen(9.6, 1.4, well, spin), settled = { ...well, z: high + rises }, stones = tenOn(turn);
@@ -147,11 +162,10 @@ test("on every visit his ten stand in the same places round him, all on the scre
       const hearts = [...stones].sort((a, b) => a - b).map((stone) => toScreen(look, avatarAt(stone, settled, spin + turns, eye))).flatMap((p) => [p.x, p.y]);
       first ??= hearts; hearts.forEach((value, i) => assert.ok(Math.abs(value - first![i]) < 1e-6));
       stones.forEach((stone, avatar) => assert.equal((((LARGE_ROW[((stone % 20) + 20) % 20] + 3 * Math.floor(stone / 20)) % 10) + 10) % 10, avatar)); // the same count as in carvingAt()
-      const stands = stones.map((stone, avatar) => standsHome(stone, FIGURES[avatar].shape, settled, spin + turns, look));
-      stands.forEach((stand, avatar) => {
+      for (const stands of [stones.map((stone, avatar) => standsHome(stone, FIGURES[avatar].shape, settled, spin + turns, look)), stones.map((stone) => standsRound((stone - turn) / 2, look))]) stands.forEach((stand, avatar) => {
         const half = (stand.high * zoom) / 2, wide = (half * FIGURES[avatar].shape) / aspect, x = 0.5 + (stand.x * zoom) / aspect, up = y + stand.y * zoom;
         assert.ok(x - wide > 0 && x + wide < 1 && up - half > 0 && up + half < 1, `${avatar} is cut at ${aspect}: ${x} ${up}`);
-        const rope = ropeOf(look, (stones[avatar] - turn) / 2, 0, 1, aspect < 1, backOf(stand, avatar), stand.near);
+        const rope = ropeOf(look, backOf(stand, avatar), stand.near);
         for (let along = 0; along <= 1; along += 0.02) {
           hangAt(at, 0, along, rope, look); const p = toScreen(look, { x: at[0], y: at[1], z: at[2] });
           stands.forEach((other, i) => { if (i !== avatar) assert.ok(Math.abs(p.x - other.x) > other.high * FIGURES[i].shape * 0.45 || Math.abs(p.y - other.y) > other.high * 0.45, `the stream of ${avatar} crosses ${i} at ${aspect}`); });
@@ -221,9 +235,9 @@ test("the film is with the finger: a quarter of a second after a push most of th
 });
 
 test("the temple rises at the pace of the scroll, and stands still while he is joined with his ten", () => {
-  for (let vh = 80; vh < 902; vh += 8) {
+  for (let vh = 80; vh < 1160; vh += 8) {
     const way = momentAt((vh + 8) / LONG).flow - momentAt(vh / LONG).flow;
-    assert.ok(way > (vh > 280 && vh < 865 ? -1e-9 : 0.1) && way < 0.14, `at ${vh}: ${way}`);
+    assert.ok(way > (vh > 238 && vh < 1125 ? -1e-9 : 0.1) && way < 0.14, `at ${vh}: ${way}`);
   }
 });
 
@@ -248,8 +262,8 @@ test("a slow graphics card gets fewer lines, a capped browser keeps its sharp pi
   assert.ok(run((lines) => 40 * (lines / MOST_LINES) ** 2) < MOST_LINES);
   // A screen shows every 16.7 milliseconds, so one step down can change nothing and the second one everything
   assert.ok(run((lines) => Math.ceil((30 * (lines / MOST_LINES) ** 2) / 16.7) * 16.7) < MOST_LINES);
-  assert.equal(run((lines) => 180 * (lines / MOST_LINES) ** 2), 540);
-  assert.equal(run((lines) => 400 * (lines / MOST_LINES) ** 2), 0); // 56 milliseconds even with the fewest lines
+  assert.equal(run((lines) => 180 * (lines / MOST_LINES) ** 2), 0); // it gets the recording, not a blurred picture
+  assert.equal(run((lines) => 400 * (lines / MOST_LINES) ** 2), 0); // too slow even with the fewest lines
   assert.equal(run(() => 90), 0); // too slow for the film
   let calls = 0;
   assert.equal(run(() => (++calls < 300 ? 34 : 70)), 0); // capped first, and later too hot
@@ -265,6 +279,28 @@ test("after a short slowdown the picture becomes sharp again, one step at a time
   assert.ok(Math.min(...seen) < 720);
   assert.equal(seen[seen.length - 1], 720);
   for (let i = 1; i < seen.length; i++) assert.ok(seen[i] / seen[i - 1] < 1.3, seen.join(" "));
+});
+
+test("the recording follows the scroll, and the two pictures we see are always in the groups that are unpacked, the nearest first", () => {
+  const index = { from: -62, step: 2, film: 830 };
+  assert.deepEqual([-1, -62 / LONG, 0, 1].map((position) => Math.round(frameAt(position, index))), [0, 0, 31, 829]);
+  for (const direction of [1, -1]) for (let frame = 0; frame < 1022; frame += 0.5) {
+    const groups = groupsFor(frame, direction, 8, 1022), shown = [Math.floor(frame), Math.min(1021, Math.floor(frame) + 1)];
+    assert.ok(groups.length <= 2 && groups[0] === Math.floor(shown[0] / 8) && shown.every((one) => groups.includes(Math.floor(one / 8))), `${frame} ${direction}: ${groups}`);
+  }
+  assert.deepEqual([groupsFor(12, 1, 8, 1022), groupsFor(12, -1, 8, 1022)], [[1, 2], [1, 0]]); // it looks ahead in the direction of the scroll
+});
+
+test("every picture of the recording is there, in groups that begin with a whole picture", () => {
+  for (const name of ["tall", "sharp", "wide"]) {
+    const folder = new URL("../public/krishna/recorded/", import.meta.url), index = JSON.parse(readFileSync(new URL(`${name}.json`, folder), "utf8"));
+    assert.equal(frameAt(1, index), index.film - 1);
+    assert.ok(index.film === (LONG - index.from) / index.step + 1 && index.file % index.group === 0, "the film has another length now, so it has to be recorded again");
+    for (let n = 0; n * index.file < index.sizes.length; n++) {
+      const sizes: number[] = index.sizes.slice(n * index.file, (n + 1) * index.file), bytes = sizes.reduce((sum, size) => sum + size, 0);
+      assert.equal(statSync(new URL(`${name}-${n}.bin`, folder)).size, bytes, `${name}-${n}`);
+    }
+  }
 });
 
 test("every picture of the film is there", () => {

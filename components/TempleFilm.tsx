@@ -5,6 +5,7 @@ import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { OPENING, openingAt, partAt, SONG, speechAt, type Part } from "@/lib/temple/film";
 import type { Film } from "@/lib/temple/createFilm";
+import type { Recorded } from "@/lib/temple/recorded";
 import type { Scroll } from "@/lib/temple/scroll";
 import { createSound, type Sound } from "@/lib/temple/sound";
 import { createTitle, type Title } from "@/lib/temple/title/createTitle";
@@ -16,11 +17,13 @@ import styles from "./TempleFilm.module.css";
 const DESCRIPTION =
   "The name Vilok stands in royal golden letters. Its O comes nearer like a gate, and we go through it. Behind it a tilak lights up between two brows, and its light finds the sleeping face of black Krishna. He opens his eyes, and he himself stands in both of them. We go into one. " +
   "Inside he floats in an endless round temple, a burning chakra behind his head, and the ten avatars carved in its walls turn to gold. The temple goes dark. " +
-  "Then his ten avatars come out of the wall one after the other, from Matsya to Kalki, as golden statues. From the back of each one a stream of light flies to his back, and the avatar goes home into its stone, golden and joined with him. When all ten are joined he says: I am the source of all. From me everything moves. Bhagavad Gita 10.8. " +
-  "The light of the ten goes home into him, and we return through the same eye. He closes his eyes, and it becomes day: his sleeping face is on a white wall. White comes from all sides and stops before his brows, so his dark face stays and its form runs on in the white. Then the gold of his tilak begins to glow. A pink and an orange maple open their leaves before it.";
+  "Then his ten avatars turn to gold in the wall one after the other, from Matsya to Kalki, and from the back of each one a stream of light winds in a spiral to his back. When all ten are joined, golden light runs over every ring of the wall, and the ten step out and stand round him. He says: I am the source of all. From me everything moves. Bhagavad Gita 10.8. " +
+  "The light of the ten goes home into him, and we return through the same eye. He closes his eyes, and it becomes day: his sleeping face is on a white wall. White comes slowly from all sides until his whole face is white. Then the gold of his tilak begins to glow, the only colour on him. A pink and an orange maple open their leaves before it.";
 const STILLS = [1, 2, 3, 4, 5, 6, 7, 8];
 const PATIENCE = 20000; // milliseconds. On a slow line the row of pictures is shown until the film is there
-const MOST_ROUNDS = 2; // a phone without enough memory would lose the canvas again and again
+const MOST_ROUNDS = 3; // a phone without enough memory would lose the canvas again and again
+// The film can be shown in three ways: drawn live, as a recording for phones and slow computers, or as a row of still pictures
+type Way = "live" | "recorded" | "stills";
 
 const APPEARS = { initial: { opacity: 0, scale: 0.6 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: 0.6 }, transition: { type: "spring", stiffness: 260, damping: 26 } } as const;
 
@@ -31,7 +34,8 @@ export function TempleFilm() {
   const sayingRef = useRef<HTMLQuoteElement>(null);
   const soundRef = useRef<Sound>(undefined);
   const isMuted = useRef(false);
-  const [round, setRound] = useState(0); // a new canvas, when the graphics card has lost the old one
+  const [round, setRound] = useState(0); // a new canvas, when the graphics card has lost the old one or the film goes on in another way
+  const wayRef = useRef<Way>(undefined);
   const [hasName, setHasName] = useState(true); // false when the name cannot be drawn
   const [isLate, setIsLate] = useState(false); // the visitor wants to go on, but the film is not loaded yet
   const [isReady, setIsReady] = useState(false);
@@ -51,7 +55,7 @@ export function TempleFilm() {
     soundRef.current = sound;
     sound?.setMuted(isMuted.current); // a new round keeps the choice of the visitor
     setIsSilent(true);
-    let film: Film | undefined;
+    let film: Film | Recorded | undefined;
     let scroll: Scroll | undefined;
     let title: Title | undefined;
 
@@ -67,7 +71,7 @@ export function TempleFilm() {
       const saying = sayingRef.current, speech = speechAt(place);
       if (!saying || saying.dataset.speech === speech) return;
       saying.dataset.speech = speech;
-      if (speech === "said") film?.wires.speak(); // the same power runs in the ropes and in the words
+      if (speech === "said" && film && "wires" in film) film.wires.speak(); // the same power runs in the ropes and in the words
     }
 
     function onPlace(place: number) {
@@ -98,14 +102,12 @@ export function TempleFilm() {
       addEventListener("scroll", follow, { signal: stills.signal, passive: true });
     }
 
-    function onTooSlow() {
-      listeners.abort();
-      film?.dispose();
-      film = undefined;
-      scroll?.dispose();
-      sound?.setHidden(true);
+    // The film goes on in another way, on a new canvas and at the same place. Everything of this round is thrown away when React draws again
+    function goOn(way: Way) {
+      if (signal.aborted) return;
+      wayRef.current = way;
       setIsReady(false);
-      showStills();
+      setRound((before) => before + 1);
     }
 
     // Browsers only allow sound after a click, a key or a touch. We keep listening: after a phone call it has to be allowed again
@@ -126,23 +128,44 @@ export function TempleFilm() {
 
     async function start() {
       const line = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-      const isDear = line?.saveData || ["slow-2g", "2g", "3g"].includes(line?.effectiveType ?? ""); // the film is 6 to 10 MB
+      const isDear = line?.saveData || ["slow-2g", "2g"].includes(line?.effectiveType ?? ""); // the film has many megabytes. A phone also says "3g" on a good line that answers late, so that one gets the film
       if (isCalm || isDear) { clearTimeout(late); return showStills(); } // who asked for less motion or less data gets quiet pictures
       const trial = document.createElement("canvas").getContext("webgl2", { failIfMajorPerformanceCaveat: true }); // without a graphics card the film would only stutter
       const isOldCard = (trial?.getParameter(trial.MAX_TEXTURE_SIZE) ?? 0) < 4096; // the large pictures do not fit on it
       trial?.getExtension("WEBGL_lose_context")?.loseContext(); // a page may only have a few of them
-      if (round > MOST_ROUNDS || !trial) { clearTimeout(late); return showStills(); }
+      if (round > MOST_ROUNDS || !trial || wayRef.current === "stills") { clearTimeout(late); return showStills(); }
+      if (round > 0) showStills(); // it was already running, so the screen must not go dark until it is back
       const isSmall = isOldCard || Math.min(screen.width, screen.height) < 700 || matchMedia("(pointer: coarse)").matches || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4 || navigator.hardwareConcurrency <= 4; // a tablet has the memory of a phone, and an old laptop its speed
-      const [{ createFilm }, { loadPictures }, { createScroll }] = await Promise.all([import("@/lib/temple/createFilm"), import("@/lib/temple/pictures"), import("@/lib/temple/scroll")]);
+      const [{ createRecorded, canPlay }, { createScroll }] = await Promise.all([import("@/lib/temple/recorded"), import("@/lib/temple/scroll")]);
       if (signal.aborted) return;
       if (!isForPictures) scroll = createScroll(area, canvas, () => film?.wake()); // at once, so the name answers while the film is still loading
+      // No phone can draw the temple live, but its video chip shows the recording without effort
+      wayRef.current ??= isSmall && canPlay() && !isForPictures ? "recorded" : "live";
+      if (wayRef.current === "recorded") {
+        if (!canPlay()) return goOn("stills");
+        try {
+          film = await createRecorded(canvas, { signal, position: () => scroll?.position() ?? 0, onPlace, onTurned: () => goOn("recorded"), onBroken: () => goOn("stills") });
+        } catch (error) {
+          if (!signal.aborted) console.error("The recording could not be shown.", error);
+          return goOn("stills");
+        }
+        if (signal.aborted) return film.dispose();
+        return begin(film);
+      }
+      const [{ createFilm }, { loadPictures }] = await Promise.all([import("@/lib/temple/createFilm"), import("@/lib/temple/pictures")]);
+      if (signal.aborted) return;
       const pictures = await loadPictures(isSmall);
       const close = () => Object.values(pictures).flat().forEach((one) => one instanceof ImageBitmap && one.close()); // gives their memory back at once
       // In development React starts twice, and two films must never share one canvas
       if (signal.aborted) return close();
-      const made = await createFilm(canvas, area, pictures, { isSmall, signal, position: () => scroll?.position() ?? 0, isForPictures, onPlace, onTooSlow }).finally(isForPictures ? undefined : close); // the graphics card has its own copies by then
+      const made = await createFilm(canvas, area, pictures, { isSmall, signal, position: () => scroll?.position() ?? 0, isForPictures, onPlace, onTooSlow: () => goOn("recorded") }).finally(isForPictures ? undefined : close); // the graphics card has its own copies by then
       if (signal.aborted) return made.dispose();
       film = made;
+      begin(made);
+    }
+
+    function begin(film: Film | Recorded) {
+      if (process.env.NODE_ENV === "development") Object.assign(window, { film }); // to look at any place from the console
       film.start();
       scroll?.ready();
       sound?.prepare();
@@ -151,10 +174,9 @@ export function TempleFilm() {
       leftOfStills = undefined;
       setStill(undefined);
       setIsReady(true);
-      if (process.env.NODE_ENV === "development") Object.assign(window, { film }); // to look at any place from the console
     }
 
-    canvas.addEventListener("webglcontextlost", () => { if (signal.aborted) return; setIsReady(false); setRound((before) => before + 1); }, { signal });
+    canvas.addEventListener("webglcontextlost", () => goOn("recorded"), { signal });
     if (sound) {
       for (const name of ["click", "keydown", "touchend"]) addEventListener(name, allowSound, { signal });
       document.addEventListener("visibilitychange", () => {
@@ -175,10 +197,7 @@ export function TempleFilm() {
       if (signal.aborted) return;
       clearTimeout(late);
       console.error("The film could not be drawn.", error);
-      scroll?.dispose();
-      listeners.abort(); // before the canvas gives the memory of the graphics card back, or it would start a new round
-      canvas.getContext("webgl2")?.getExtension("WEBGL_lose_context")?.loseContext();
-      showStills();
+      goOn(wayRef.current === "live" ? "recorded" : "stills");
     });
 
     return () => {
@@ -218,6 +237,7 @@ export function TempleFilm() {
               ))}
             {hasName && <OpeningWords ref={wordsRef} isOverStills={isOver} />}
             <GoldenWords ref={sayingRef} />
+            {part !== "white" && <a href="#after" className={styles.skip}>Skip the film</a>}
             <AnimatePresence>
               {part === "opening" && (isReady || isOver) && <m.span key="more" className={styles.more} aria-hidden="true" initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 16 }} transition={{ duration: 0.35, ease: [0.23, 1, 0.32, 1] }} />}
               {isLoading && <m.span key="loading" className={styles.sound} data-on="true" role="status" aria-label="Loading" {...APPEARS}><Chakra isTurning /></m.span>}

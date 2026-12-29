@@ -1,4 +1,4 @@
-// The ten streams of light between him and his ten avatars, arranged in web.ts. Each one flies out of the back of an avatar and strikes Krishna, his light swells, and the
+// The ten streams of light between him and his ten avatars, arranged in web.ts. Each one flies out of the back of an avatar, on a spiral, and strikes Krishna, his light swells, and the
 // power runs back through it. When and how far, says turns.ts. Then all ten breathe with him, and at the end they let go. A hand can bend them, and when it lets go they come to rest.
 import * as THREE from "three";
 import { STATUE } from "./temple";
@@ -28,8 +28,8 @@ const vert = HEAD + /* glsl */ `
   vec2 seen(vec3 p) { vec3 r = p - uEye; return (r.xy / max(-r.z, 0.05) - vec2(0.0, uShift)) / uTan.y * 0.5; } // the same look as lookAt() in temple.ts, in screen heights from the middle
   // Power on its way: a sharp head and a long tail behind it. ahead: how far this place lies behind the head
   float comet(float behind, float tail) { return behind < 0.0 ? exp(behind * 45.0) : exp(-behind * tail); }
-  vec2 aside; float last, near, large, wide, front;
-  // How thick the stream is here: a fine point of light in him, and wide where it leaves the back of a large avatar
+  vec2 aside; float last, near, full, wide, front; // aside: across the stream
+  // How thick the stream is here: a fine point of light in him, and wide where it leaves the back of the avatar
   float bodyAt(float s) { return wide * mix(0.30, 1.0, smoothstep(0.0, 0.85, s)); }
   vec2 fibreAt(float s) {
     float side = aFibre.w, own = aFibre.z, other = fract(own * 7.3), body = bodyAt(s);
@@ -39,10 +39,11 @@ const vert = HEAD + /* glsl */ `
   }
   void main() {
     bool isCore = aKind.y > 0.5; if (uPart < 0.5 && !isCore || uPart > 1.5 && isCore) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; } // the core alone throws the shadow of the stream
-    last = texel(0).w; large = texel(5).w; near = texel(6).w; vSpark = texel(1).w; vCore = aKind.y;
-    vec3 end3 = texel(${POINTS - 1}).xyz; vec2 from = seen(texel(0).xyz), to = seen(end3); float size = mix(length(to - from), 0.55, 0.55); aside = normalize(to - from + 1e-6); aside = vec2(aside.y, -aside.x);
-    wide = size * mix(0.011, 0.040, large);
+    last = texel(0).w; full = texel(5).w; near = texel(6).w; vSpark = texel(1).w; vCore = aKind.y;
+    vec3 end3 = texel(${POINTS - 1}).xyz; vec2 from = seen(texel(0).xyz), to = seen(end3); float size = mix(length(to - from), 0.55, 0.55);
+    wide = size * mix(0.011, 0.040, full);
     float s = mix(near, last, 1.0 - pow(1.0 - position.x, 1.4)), surge = texel(2).w, goesIn = texel(3).w, comesOut = texel(4).w;
+    aside = normalize(seen(curve(min(s + 0.01, 1.0))) - seen(curve(max(s - 0.01, 0.0))) + 1e-6); aside = vec2(aside.y, -aside.x);
     vec2 at = isCore ? seen(curve(s)) : fibreAt(s); vFront = isCore ? 0.0 : front;
     vec2 way = isCore ? seen(curve(min(s + 0.004, 1.0))) - seen(curve(max(s - 0.004, 0.0))) : fibreAt(min(s + 0.003, 1.0)) - fibreAt(max(s - 0.003, 0.0)); way = normalize(way + vec2(1e-6, 0.0)); vec2 side = vec2(-way.y, way.x);
     vRound = 0.0;
@@ -50,11 +51,11 @@ const vert = HEAD + /* glsl */ `
     // The light also runs in every single fibre, in one half of them to him and in the other half away from him
     float runs = 0.5 + 0.5 * sin(s * mix(16.0, 27.0, aFibre.z) - aFibre.w * uTime * mix(2.4, 3.8, aFibre.z) + aFibre.z * 50.0); vFlow = runs * runs * runs;
     vTip = (1.0 - smoothstep(0.0, 0.22, last - s)) * smoothstep(0.0, 0.05, 1.0 - last) + 1.3 * (1.0 - smoothstep(0.0, 0.25, s - near)) * smoothstep(0.0, 0.05, near); // an end that moves is hot
-    float pixel = 1.0 / uLines.y, half_ = isCore ? bodyAt(s) * (uPart < 0.5 ? 1.5 : 2.6) : aKind.x * size * mix(0.55, 1.0, large) * (1.0 + 0.5 * min(vPower, 1.5)); half_ *= uPort.z;
+    float pixel = 1.0 / uLines.y, half_ = isCore ? bodyAt(s) * (uPart < 0.5 ? 1.5 : 2.6) : aKind.x * size * mix(0.55, 1.0, full) * (1.0 + 0.5 * min(vPower, 1.5)); half_ *= uPort.z;
     float thin = max(half_, 0.6 * pixel), strip = isCore ? thin : thin + pixel; if (uPart < 0.5) at.y -= bodyAt(s) * 0.9;
     vec2 screen = at / vec2(uTan.x / uTan.y, 1.0) * uPort.z + uPort.xy + side * position.y * strip / vec2(uTan.x / uTan.y, 1.0);
     vAlong = s; vCross = position.y * strip / thin; vPixels = half_ * uLines.y; vOwn = aFibre.z; vSide = side; vSee = (screen - uPort.xy) / uPort.z + 0.5;
-    vSeen = min(1.0, half_ / (0.6 * pixel)) * step(0.004, last - near) * smoothstep(0.0, 0.03, s) * mix(0.36, 1.0, max(large, min(1.0, 0.5 * vPower))); // at home it is calm
+    vSeen = min(1.0, half_ / (0.6 * pixel)) * step(0.004, last - near) * smoothstep(0.0, 0.03, s) * mix(0.36, 1.0, max(full, min(1.0, 0.5 * vPower))); // at home it is calm
     gl_Position = vec4(screen * 2.0 - 1.0, 0.0, 1.0);
   }`;
 
@@ -159,8 +160,8 @@ export function createWires(body: THREE.Texture, isSmall: boolean) {
       // The first stretch from his back never swings, so no wave and no visitor can bring a stream into his hands
       for (let k = 0; k < count * POINTS; k++) { const swings = smooth(4, 14, k % POINTS) * smooth(POINTS - 1, POINTS - 8, k % POINTS); for (let c = 0; c < 3; c++) values[k * 4 + c] = rest[k * 3 + c] + off[k * 3 + c] * swings; }
       answers.forEach(({ spark, surge }, i) => {
-        const { goesIn, comesOut } = breathAt(time, i), { near, far, large } = poseOf(ten[i]); // the points also carry what the whole stream needs to know, one number each
-        [far, spark, surge, goesIn, comesOut, large, near].forEach((value, j) => { values[(i * POINTS + j) * 4 + 3] = value; });
+        const { goesIn, comesOut } = breathAt(time, i), { near, far, wakes, comes, swells } = poseOf(ten[i]), full = Math.max(0.4 * wakes, 0.4 * comes, 0.9 * swells); // the points also carry what the whole stream needs to know, one number each
+        [far, spark, surge, goesIn, comesOut, full, near].forEach((value, j) => { values[(i * POINTS + j) * 4 + 3] = value; });
       });
       points.needsUpdate = true;
       shared.uEye.value.set(look.eye.x, look.eye.y, look.eye.z); shared.uTan.value.set(look.tan.x, look.tan.y); shared.uPort.value.copy(look.port); shared.uShift.value = look.shift; shared.uLines.value.set(target.width, target.height);

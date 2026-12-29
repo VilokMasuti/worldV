@@ -72,7 +72,7 @@ const frag = /* glsl */ `
       light = paint * (1.0 - tilak) * vec3(1.0, 0.55, 0.27) * falls * 0.50 * uKindle + (paint * cold * 1.7 + vec3(1.0, 0.42, 0.09) * hot * 0.8) * tilak * vec3(1.0, 0.80, 0.70) * uKindle + paint * (1.0 - 0.55 * gold) * 1.25 * uFace;
       // His own eyes light his lids and his cheeks
       vec2 l = (at - PUPIL) * SQUARE, k = (at - OTHER) * SQUARE; light += paint * vec3(1.0, 0.60, 0.28) * uGaze * 1.6 * (exp(-dot(l, l) * 55.0) + exp(-dot(k, k) * 55.0));
-      float curved = (at.x - 0.517) * (at.x - 0.517); vec2 away = (at - vec2(0.517, 0.47)) / vec2(0.515, 0.57); if (uSoft > 0.5) light *= (1.0 - smoothstep(0.30, 1.0, length((at - vec2(0.517, 0.48)) / vec2(0.62, 0.55)))) * smoothstep(0.0, 0.24, at.y - curved) * smoothstep(0.0, 0.24, 1.0 - at.y - curved) * 1.35 * mix(smoothstep(0.0, 0.13, 0.5 - abs(vUv.x - 0.5)), 1.0, smoothstep(0.0, 0.08, uDive)); // it has soft sides too, until we go in
+      float curved = (at.x - 0.517) * (at.x - 0.517); vec2 away = (at - vec2(0.517, 0.47)) / vec2(0.515, 0.57); if (uSoft > 0.5) light *= smoothstep(0.0, 0.17, at.y - curved) * smoothstep(0.0, 0.14, 1.0 - at.y - curved) * mix(0.35 + 0.65 * smoothstep(0.0, 0.16, 0.5 - abs(vUv.x - 0.5)), 1.0, smoothstep(0.0, 0.08, uDive)); // it has soft sides too, until we go in
       else light *= (1.0 - smoothstep(0.45, 1.02, length(away))) * smoothstep(0.0, 0.16, at.y) * smoothstep(0.0, 0.08, 1.0 - at.y);
       light *= 1.0 - 0.9 * smoothstep(0.50, 0.78, uDive); // so near, the skin has no more detail
     }

@@ -10,7 +10,7 @@
 }
 /* Below the still pictures there is no dark, so the name brings its own. */
 .words[data-over-stills="true"] {
-  background: #050302;
+  background: black;
 }
 .line {
   position: absolute;

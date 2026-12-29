@@ -1,5 +1,5 @@
 import gsap from "gsap";
-import { FACE_HIGH, faceWideAt, OPENING } from "../film";
+import { faceAt, OPENING } from "../film";
 import { drawLetters, placeLetters, RING_WIDTH } from "./letters";
 import { LENS_SHADER, TITLE_SHADER } from "./titleShader";
 
@@ -10,9 +10,9 @@ import { LENS_SHADER, TITLE_SHADER } from "./titleShader";
 // It has a small canvas of its own and does not need three.js, so it is there before the film has been loaded.
 
 const ARRIVED = 4; // seconds until the name and both lines below it can be read
-// The middle of the tilak in the picture of his face, from the left and from below. FACE in eye.ts has the same middle and shape, but that file needs three.js
+// The middle of the tilak in the picture of his face, from the left and from below, and the height that faceAt() counts from
 const TILAK = { x: 0.518, y: 0.62 };
-const MIDDLE = { x: 0.517, y: 0.405 };
+const MIDDLE_Y = 0.405;
 const FLATNESS = 9 / 16;
 const MOST_WIDE = 2560;
 
@@ -124,10 +124,10 @@ export function createTitle(words: HTMLElement, options: { isStill: boolean; isS
     const { width, height } = canvas;
     const { y, unit, stretch, foot, hole, isTall } = place;
     const left = options.left(); // seconds since the name began to leave
-    const wide = faceWideAt(width / height);
+    const face = faceAt(width / height);
     // His tilak on the screen. We go through the ring towards it
-    const goalX = width / 2 + (TILAK.x - MIDDLE.x) * wide * height;
-    const goalY = height * (1 - FACE_HIGH - (TILAK.y - MIDDLE.y) * wide * FLATNESS);
+    const goalX = width / 2 + (TILAK.x - face.x) * face.wide * height;
+    const goalY = height * (1 - face.high - (TILAK.y - MIDDLE_Y) * face.wide * FLATNESS);
     const rises = calm(part(time, 0, 2.4));
     const dims = calm(part(left, 0, 1.2));
     const comes = calm(part(left, 0.45, 1.0));

@@ -2,7 +2,7 @@
 import * as THREE from "three";
 import { createEye } from "./eye";
 import { FACE } from "./faceLines";
-import { FACE_HIGH, faceWideAt, heardAt, LONG, momentAt, openingAt, WHITE, type Moment } from "./film";
+import { faceAt, heardAt, LONG, momentAt, openingAt, WHITE, type Moment } from "./film";
 import type { Garden } from "./garden/garden";
 import { placeGarden } from "./garden/place";
 import { createPace, MOST_LINES } from "./pace";
@@ -10,10 +10,10 @@ import { toGold, toHeights, toTexture, type Pictures } from "./pictures";
 import { prepareStones } from "./stone";
 import { createTemple, STATUE } from "./temple";
 import { pass, Post } from "./vendor/arrow-post.js";
-import { avatarAt, backOf, FIGURES, settleTen, standsBetween, standsHome, SUN, tenOn, toScreen } from "./niches";
+import { avatarAt, backOf, FIGURES, settleTen, standsBetween, standsHome, standsRound, SUN, tenOn, toScreen } from "./niches";
 import { pull } from "./spring";
 import { createStatues } from "./statues";
-import { createTurns, poseOf } from "./turns";
+import { createTurns, poseOf, smooth } from "./turns";
 import { HUB, ropeOf } from "./web";
 import { createWires } from "./wires";
 
@@ -24,9 +24,9 @@ const LOOK = {
 };
 // How fast each kind of row turns: small stones, plain blocks, the second small ones, large ones
 const PACES = [0, 0.5, 1, 2].map((kind) => { const n = Math.sin(kind * 12.9898 + 21 * 78.233) * 43758.5453; return 0.35 + 0.65 * (n - Math.floor(n)); });
-const SPEAKS = 500 / LONG, FIRST = 1.4; // a place where the ten stand still, and where the first of them stands, as an angle
-// How large and how high he stands with his ten: while the large ones come, when all are at home, and when he speaks
-const CAMERAS = { wide: [[0.86, 0.47], [0.754, 0.452], [0.554, 0.592]], phone: [[0.60, 0.70], [0.661, 0.492], [0.661, 0.617]] };
+const SPEAKS = 600 / LONG, FIRST = 1.4; // a place where the ten stand still, and where the first of them stands, as an angle
+// How large and how high he stands with his ten: while they join him, and when he speaks
+const CAMERAS = { wide: [[0.754, 0.452], [0.554, 0.592]], phone: [[0.70, 0.492], [0.70, 0.617]] };
 const CAMERA = { mass: 1, stiffness: 40, damping: 13 };
 const RISE = 8.31; // how far the rows of stones rise while `flow` goes up by one
 
@@ -87,10 +87,10 @@ export async function createFilm(canvas: HTMLCanvasElement, area: HTMLElement, p
   // His great eye: the iris grows from its place in the face until it is larger than the screen. It is the same way in and out, and its middle is
   // always the middle of his eye. At the end it goes to its place on the wall
   function placeEye(dive: number, aspect: number, back: number) {
-    const isTall = aspect < 0.8, near = faceWideAt(aspect), { face } = placeGarden(aspect), wideNow = near * (face.wide / near) ** back;
-    const high = FACE_HIGH + (face.y - FACE_HIGH) * back;
+    const isTall = aspect < 0.8, near = faceAt(aspect), { face } = placeGarden(aspect), wideNow = near.wide * (face.wide / near.wide) ** back, middleX = near.x + (FACE.x - near.x) * back;
+    const high = near.high + (face.y - near.high) * back;
     const largest = (1.3 + 0.4 * aspect) / wideNow / FACE.iris, wide = wideNow * largest ** dive, share = Math.min(1, dive / (isTall ? 0.36 : 0.32)), middle = share * share * (3 - 2 * share);
-    const x = (FACE.pupilX - FACE.x) * wideNow * (1 - middle), y = high + ((FACE.pupilY - FACE.y) * wideNow / FACE.shape) * (1 - middle) + (0.5 - high) * middle, iris = FACE.iris * wide;
+    const x = (FACE.pupilX - middleX) * wideNow * (1 - middle), y = high + ((FACE.pupilY - FACE.y) * wideNow / FACE.shape) * (1 - middle) + (0.5 - high) * middle, iris = FACE.iris * wide;
     eye.uniforms.uPlace.value.set(x, y, iris, wide);
     if (dive >= 1) return { x: 0.5, y: 0.5, zoom: 1, other: -9 };
     // The temple behind it is seen through both, small at first. The lid covers the upper part of an iris, so he stands in the middle of what is open
@@ -133,13 +133,13 @@ export async function createFilm(canvas: HTMLCanvasElement, area: HTMLElement, p
     if (now.day > 0) garden?.draw(renderer, now, time);
     if (isForPictures) { turns.set(now.wires, now.taken); state.view.value = now.view; }
     if (now.rise > 0) {
-      const cameras = aspect < 0.8 ? CAMERAS.phone : CAMERAS.wide, at = Math.min(1, Math.floor(state.view.value)), share = state.view.value - at, [zoom, high] = cameras[at].map((value, i) => value + (cameras[at + 1][i] - value) * share);
+      const [joins, speaks] = aspect < 0.8 ? CAMERAS.phone : CAMERAS.wide, [zoom, high] = joins.map((value, i) => value + (speaks[i] - value) * state.view.value);
       port.zoom += (zoom - port.zoom) * now.rise; port.y += (high - port.y) * now.rise;
     }
     u.uPort.value.set(port.x, port.y, port.zoom); u.uTwin.value.set(port.other, port.y);
     u.uPixel.value = (2 * tall) / post.hdr!.height / port.zoom;
-    const isJoined = turns.isThere(), ropes = isJoined ? placeTen(aspect) : [];
-    if (!isJoined) { u.uHush.value = u.uSoft.value = 0; u.uStruck.value.z = 0; }
+    const isJoined = turns.isThere(), ropes = isJoined ? placeTen() : [];
+    if (!isJoined) u.uHush.value = u.uBlaze.value = u.uStruck.value.z = 0;
     if (now.lids >= 0.01) drawTemple();
     else { renderer.setRenderTarget(post.hdr!); renderer.clear(); }
     if (isJoined) wires.draw(renderer, post.hdr!, lookNow(), ropes, turns.ten, { time, heat: Math.min(1, state.kick * 0.3) + 1.5 * now.taken });
@@ -153,28 +153,29 @@ export async function createFilm(canvas: HTMLCanvasElement, area: HTMLElement, p
     const { x, y, z } = scene.uniforms.uWell.value as THREE.Vector3, then = momentAt(SPEAKS);
     return settleTen(look.ring, FIRST, { x, y, z: z - (then.flow - now.flow) * RISE }, (then.spin + state.drift * 0.5) * PACES[3]);
   }
-  // Where each of the ten is in this picture: in his stone, large beside Krishna or on the way. The wall and the streams follow him
-  function placeTen(aspect: number) {
-    const u = scene.uniforms, well = u.uWell.value, spin = u.uSpins.value.w, seen = lookNow(), port = seen.port, first = ring?.turn ?? 0, isPhone = aspect < 0.8, { haste } = turns.state;
+  // Where each of the ten is in this picture: in his stone, beside Krishna or on the way. The wall and the streams follow him
+  function placeTen() {
+    const u = scene.uniforms, well = u.uWell.value, spin = u.uSpins.value.w, seen = lookNow(), first = ring?.turn ?? 0, isLoaded = statues.isLoaded(), { gold: gilded } = turns.state;
     const hub = toScreen(seen, HUB); statues.lampAt(hub.x, hub.y);
-    let away = 0, side = 1;
+    let hush = 0;
     const ropes = tenOn(first).map((stone, avatar) => {
-      const { large, gold, out, near, wakes } = poseOf(turns.ten[avatar]), slot = (stone - first) / 2, heart = avatarAt(stone, well, spin, seen.eye), { shape } = FIGURES[avatar], isLoaded = statues.isLoaded(), isRight = avatar % 2, sideNow = isRight ? 1 : -1;
-      const high = (isPhone ? 0.40 : Math.min(0.90, aspect * 0.52)) * (1 - 0.24 * haste), aside = isPhone ? 0.075 : Math.min(0.47, aspect / 2 - (shape * high) / 2 - 0.02);
-      const home = standsHome(stone, shape, well, spin, seen), beside = { x: ((0.5 - port.x) * aspect + sideNow * aside) / port.z, y: ((isPhone ? 0.33 : 0.49) - port.y + 0.004 * Math.sin(state.time + avatar)) / port.z, high: high / port.z, lean: 0, near: 0.8 };
-      const stand = standsBetween(home, beside, isLoaded ? large : 0), back = backOf(stand, avatar), spark = wires.sparkOf(avatar);
-      statues.stand(avatar, stand, out, large, Math.max(1.5 * wakes, 0.5 * gold * (1 - near)) + spark, spark);
-      u.uTen.value[avatar].set(heart.x, heart.y, heart.z, gold * (1 - 0.75 * large) * (0.55 + 0.6 * spark)); u.uEmpty.value[slot] = isLoaded ? out : 0;
-      if (large > away) { away = large; side = sideNow; }
-      return ropeOf(seen, slot, isLoaded ? large : 0, sideNow, isPhone, back, stand.near);
+      const { gold, there, comes, near, wakes, swells } = poseOf(turns.ten[avatar]), slot = (stone - first) / 2, heart = avatarAt(stone, well, spin, seen.eye), out = isLoaded ? comes : 0;
+      const stand = standsBetween(standsHome(stone, FIGURES[avatar].shape, well, spin, seen), standsRound(slot, seen), out), spark = wires.sparkOf(avatar);
+      stand.y += 0.003 * out * Math.sin(state.time + avatar); // they float
+      stand.high *= 1 + 0.7 * swells; // everyone has his own moment, and nobody has to leave the wall for it
+      statues.stand(avatar, stand, there, out, Math.max(1.5 * wakes, 0.5 * gold * (1 - near)) + spark, spark);
+      u.uTen.value[avatar].set(heart.x, heart.y, heart.z, gold * (1 - 0.9 * out) * (0.55 + 0.6 * spark)); u.uEmpty.value[slot] = isLoaded ? there * (1 - out) : 0; // when he has left, his stone is whole again, and the light has gone with him
+      hush = Math.max(hush, gold);
+      return ropeOf(seen, backOf(stand, avatar), stand.near);
     });
-    u.uFirst.value = first; u.uSoft.value = away * (isPhone ? 0.7 : 2.3); u.uHush.value = 0.15 + 0.45 * away;
-    u.uStruck.value.set(side * (isPhone ? 0.07 : 0.04), isPhone ? 0.765 : 0.812, wires.struck() + 0.25 * away);
+    u.uFirst.value = first; u.uHush.value = 0.15 * hush;
+    u.uJump.value = gilded; u.uBlaze.value = smooth(0, 0.12, gilded) * (1 - smooth(0.45, 0.95, momentAt(state.place).taken)); // the golden light on the whole wall
+    u.uStruck.value.set(0, 0.80, wires.struck()); // his neck and shoulders, where all ten meet
     return ropes;
   }
   const lookNow = () => ({ eye: shared.uEye.value, tan: shared.uTan.value, shift: shared.uShift.value, port: scene.uniforms.uPort.value });
   function moveWires(step: number) {
-    const now = momentAt(state.place), heard = momentAt(heardAt(state.place, turns.isHome()));
+    const now = momentAt(state.place), heard = momentAt(heardAt(state.place, turns.isRound()));
     if (!isForPictures) {
       turns.step(step, now.wires, now.taken, isCalm || !statues.isLoaded() || now.taken > 0 || now.settle < 0.5);
       pull(state.view, now.taken > 0 ? now.view : heard.view, step, CAMERA); // it waits for the ten as well
@@ -234,7 +235,7 @@ export async function createFilm(canvas: HTMLCanvasElement, area: HTMLElement, p
     moveWires(step);
     if (day > 0) garden?.move(step, leaves, state.time);
     draw();
-    onPlace?.(heardAt(state.place, turns.isHome()));
+    onPlace?.(heardAt(state.place, turns.isRound()));
     const lines = lit() < 1 || isQuiet ? state.mostLines : pace(step * 1000);
     if (lines === 0) return onTooSlow?.();
     if (lines !== state.mostLines) { state.mostLines = lines; resize(); draw(); }
@@ -294,7 +295,7 @@ export async function createFilm(canvas: HTMLCanvasElement, area: HTMLElement, p
     return seen[0] < 40;
   }
   // Every act is drawn once behind the opening picture. The first time costs the most, and nobody should feel it while scrolling
-  for (const place of isForPictures ? [] : [0, 64, 138, 276, 480, 866, 972, 1042, 1212, LONG].map((vh) => vh / LONG)) {
+  for (const place of isForPictures ? [] : [0, 64, 138, 239, 600, 1126, 1232, 1302, 1435, LONG].map((vh) => vh / LONG)) {
     if (signal.aborted) giveUp("The page does not want the film any more.");
     state.place = place;
     turns.set(momentAt(place).wires, momentAt(place).taken);
@@ -328,7 +329,7 @@ export async function createFilm(canvas: HTMLCanvasElement, area: HTMLElement, p
   if (isForPictures) await planted;
 
   return {
-    state, draw, resize, wake, wires, turns, moveWires, hand, moveGarden: (seconds: number) => garden?.move(seconds, 1, (state.time += seconds)),
+    state, draw, resize, wake, wires, turns, moveWires, hand, grain: post.up2.uniforms.uGrain, moveGarden: (seconds: number) => garden?.move(seconds, 1, (state.time += seconds)),
     start() {
       if (!isForPictures) { goTo(position()); startHere(); }
       draw();

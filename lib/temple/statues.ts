@@ -23,18 +23,18 @@ const vert = HEAD + /* glsl */ `
     gl_Position = vec4(screen * 2.0 - 1.0, 0.0, 1.0);
   }`;
 const frag = HEAD + /* glsl */ `
-  in vec2 vUv, vAt, vSee, vTurn, vLamp; flat in float vLayer; flat in vec4 vState; flat in vec3 vFigure; out vec4 o; // vState: how much of him is there, how large he is, the light at his back, and the answer of his edge
+  in vec2 vUv, vAt, vSee, vTurn, vLamp; flat in float vLayer; flat in vec4 vState; flat in vec3 vFigure; out vec4 o; // vState: how much of him is there, how far he has left his stone, the light at his back, and the answer of his edge
   uniform highp sampler2DArray uTen; uniform sampler2D uBody; uniform vec3 uEye; uniform vec2 uTan; uniform float uShift, uPart;
   float alphaAt(float blur) { vec2 out_ = max(abs(vUv - 0.5) - 0.5, 0.0); return textureLod(uTen, vec3(clamp(vUv, 0.0, 1.0), vLayer), blur).a * (1.0 - smoothstep(0.0, 0.10, out_.x + out_.y)); }
   void main() {
     vec2 body = uEye.xy + ((vSee * 2.0 - 1.0) * uTan + vec2(0.0, uShift)) * (uEye.z - 0.75), at = vec2(body.x / 0.6548 + 0.478, body.y / 1.183 + 0.078), in_ = step(vec2(0.0), at) * step(at, vec2(1.0));
     float free = (1.0 - min(1.0, texture(uBody, clamp(at, 0.0, 1.0)).a * 1.08) * in_.x * in_.y) * vState.x;
-    if (uPart < 0.5) { o = vec4(0.0, 0.0, 0.0, 0.55 * alphaAt(5.0) * vState.y * free); return; } // his shadow on the wall
+    if (uPart < 0.5) { o = vec4(0.0, 0.0, 0.0, 0.85 * alphaAt(4.5) * vState.y * free); return; } // his shadow on the wall
     vec4 seen = texture(uTen, vec3(vUv, vLayer)); float a = seen.a * free; if (a < 0.004) discard;
     vec2 flat_ = seen.gb * 2.0 - 1.0; vec3 n = normalize(vec3(flat_.x * vTurn.x - flat_.y * vTurn.y, flat_.x * vTurn.y + flat_.y * vTurn.x, sqrt(max(1.0 - dot(flat_, flat_), 0.01))));
-    // Large, he has the light of a workshop. In his stone the chakra is his lamp
-    vec3 key = normalize(mix(vec3(vLamp * 0.62, 0.62), vec3(0.50, 0.66, 0.56), vState.y)); float face = max(dot(n, key), 0.0), look = max(dot(n, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), carved = pow(seen.r, 1.75);
-    float bright = ((carved * 1.55 + 0.012) * (0.030 + 0.40 * pow(face, 1.8) + 0.62 * pow(look, 10.0)) + (0.15 + carved) * mix(0.35, 1.15, vState.y) * pow(look, 55.0)) * mix(2.4, 1.25, vState.y);
+    // The chakra is his lamp
+    vec3 key = normalize(vec3(vLamp * 0.62, 0.62)); float face = max(dot(n, key), 0.0), look = max(dot(n, normalize(key + vec3(0.0, 0.0, 1.0))), 0.0), carved = pow(seen.r, 1.75);
+    float bright = ((carved * 1.55 + 0.012) * (0.030 + 0.40 * pow(face, 1.8) + 0.62 * pow(look, 10.0)) + (0.15 + carved) * 0.35 * pow(look, 55.0)) * mix(2.4, 3.4, vState.y); // before the golden wall he needs more light than in his dark stone
     vec3 light = bright * pow(vec3(1.0, 0.465, 0.105), vec3(1.0 + 0.75 * (1.0 - clamp(bright * 1.5, 0.0, 1.0)))) + max(bright - 0.55, 0.0) * 0.35 * vec3(0.5, 0.62, 0.42);
     // The light behind him comes round his edge, strong at his back and gone after a third of the figure
     float away = distance(vAt, vFigure.yz), reach = 1.0 - smoothstep(0.06, 0.36, away), thin = 1.0 - smoothstep(0.5, 0.97, alphaAt(2.0)), broad = 1.0 - smoothstep(0.52, 1.0, alphaAt(4.5)), graze = pow(clamp(1.12 - n.z, 0.0, 1.0), 1.5);
@@ -58,7 +58,7 @@ export function createStatues(shared: Record<string, { value: unknown }>, isSmal
   let isLoaded = false;
   return {
     meshes, pack, isLoaded: () => isLoaded,
-    stand(avatar: number, { x, y, high, lean }: Stand, there: number, large: number, back: number, answer: number) { stands[avatar].set(x, y, high, lean); states[avatar].set(isLoaded ? there : 0, large, back, answer); },
+    stand(avatar: number, { x, y, high, lean }: Stand, there: number, out: number, back: number, answer: number) { stands[avatar].set(x, y, high, lean); states[avatar].set(isLoaded ? there : 0, out, back, answer); },
     lampAt(x: number, y: number) { hub.value.set(x, y); },
     // One avatar in one picture of the film, and only while the visitor rests, if he rests at all
     async load(renderer: THREE.WebGLRenderer, signal: AbortSignal, rests: () => Promise<void>) {

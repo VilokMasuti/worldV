@@ -1,6 +1,5 @@
-// The white wall, and on it his sleeping face. White comes from all sides as slowly as a tide takes the land, and it stops before his brows and his lids.
-// So his dark skin stays, lit as a form and not as a flat picture, and round it the same form runs on in the white of the wall. Then the gold of his nama
-// begins to glow. Both pictures of him come out of his 4K picture, see archive/film-tools/wall-face/bake.py.
+// The white wall, and on it his sleeping face. White comes from all sides as slowly as a tide takes the land, until his whole face is
+// white and carved, lit as a form and not as a flat picture. Then the gold of his nama rises and begins to glow, the only colour on him. Both pictures of him come out of his 4K picture, see archive/film-tools/wall-face/bake.py.
 import * as THREE from "three";
 import { FACE } from "../faceLines";
 import { fsMaterial, NOISE, V } from "../vendor/arrow-post.js";
@@ -22,16 +21,16 @@ const frag = (drops: number) => /* glsl */ `
     vec2 inside_ = step(vec2(0.0), at) * step(at, vec2(1.0)); bool isInside = inside_.x * inside_.y > 0.0;
     vec4 skin = vec4(0.0); float gold = 0.0, line = mix(0.33, 1.10, uGold), hot = exp(-sq((at.y - line + 0.04) * 17.0)) * step(0.001, uGold), glow = uShine * (0.62 + 0.38 * beat());
     if (isInside) {
-      vec4 form = texture(uForm, at); skin = texture(uSkin, at); float order = (form.a - 0.35) / 0.65, top = smoothstep(0.0, 0.10, 1.0 - at.y) * smoothstep(0.0, 0.12, at.y) * smoothstep(0.0, 0.05, at.x) * smoothstep(0.0, 0.05, 1.0 - at.x) * smoothstep(0.0, 0.11, 0.5 - abs(vUv.x - 0.5)), risen = 1.0 - smoothstep(line - 0.07, line, at.y), thick = skin.a * top * smoothstep(0.0, 0.20, 1.0 - at.y - smoothstep(0.07, 0.20, abs(at.x - 0.517)) * (0.09 + 0.10 * gn(at * SHAPE.yx * 5.0, 0, 51) + 0.05 * gn(at * SHAPE.yx * 15.0, 0, 53))); // brushed paint has no straight end
-      // How far the white has come. d is 1 on the line round his brows, his lids and the ridge of his nose where it stops. The border has bays and tongues
+      vec4 form = texture(uForm, at); skin = texture(uSkin, at); float order = (form.a - 0.35) / 0.65, top = smoothstep(0.0, 0.10, 1.0 - at.y) * smoothstep(0.0, 0.12, at.y) * smoothstep(0.0, 0.05, at.x) * smoothstep(0.0, 0.05, 1.0 - at.x) * mix(smoothstep(0.0, 0.11, 0.5 - abs(vUv.x - 0.5)), 1.0, smoothstep(1.4, 2.4, uPlace.w / uAspect)), risen = 1.0 - smoothstep(line - 0.07, line, at.y), thick = skin.a * top * smoothstep(0.0, 0.20, 1.0 - at.y - smoothstep(0.07, 0.20, abs(at.x - 0.517)) * (0.09 + 0.10 * gn(at * SHAPE.yx * 5.0, 0, 51) + 0.05 * gn(at * SHAPE.yx * 15.0, 0, 53))); // brushed paint has no straight end
+      // How far the white has come. d is 0 between his eyes, where it arrives last, and 1 round his brows and his lids. The hollows go first, and the border has bays and tongues
       vec2 off_ = abs(at - vec2(0.517, 0.50)) / vec2(0.36, 0.42); float d = pow(pow(off_.x, 2.6) + pow(off_.y, 2.6), 1.0 / 2.6);
-      float ago = d - mix(2.1, 1.0, uWater) + 0.10 * (0.5 - order) + 0.07 * gn(at * SHAPE.yx * 3.2, 0, 41) + 0.03 * gn(at * SHAPE.yx * 11.0, 0, 43), white = smoothstep(-0.15, 0.15, ago) * step(0.0001, uWater);
+      float ago = d - mix(2.1, -0.6, uWater) + 0.35 * (0.5 - order) + 0.07 * gn(at * SHAPE.yx * 3.2, 0, 41) + 0.03 * gn(at * SHAPE.yx * 11.0, 0, 43), white = smoothstep(-0.15, 0.15, ago) * step(0.0001, uWater);
       // His own colours, darker and calmer, with the light and shadow of his form in them. The gold keeps its colour
       float isGold = smoothstep(0.16, 0.42, skin.r - skin.b) * (1.0 - smoothstep(0.075, 0.088, abs(at.x - 0.517)));
       vec3 stone = mix(vec3(dot(skin.rgb, vec3(0.3333))), skin.rgb, 0.62) * 0.75 * pow(min(form.r * 1.1, 1.2), 1.8);
       page = mix(wall, mix(skin.rgb, stone, smoothstep(0.0, 0.5, uWater) * (1.0 - isGold)) * grain, thick);
       vec3 near = textureLod(uSkin, at, log2(float(textureSize(uSkin, 0).x) / 240.0)).rgb; float mark = smoothstep(-0.10, 0.12, near.r - near.b) * (1.0 - smoothstep(0.08, 0.13, abs(at.x - 0.517))) * smoothstep(0.30, 0.40, at.y); // until its gold is there the mark is only a breath in the wall, not an empty frame
-      page = mix(page, wall * mix(1.0, mix(form.r, 1.0, 0.72 * mark * (1.0 - risen)), smoothstep(-0.10, 0.30, ago) * top), white); // first it is only white, and then the form comes out
+      page = mix(page, wall * mix(1.0, mix(pow(form.r, 0.55), 1.0, 0.72 * mark * (1.0 - risen)), smoothstep(-0.10, 0.30, ago) * top), white); // first it is only white, and then the form comes out
       // The gold rises from the point between his eyes up to his brow. Its upper end is hot
       gold = smoothstep(0.16, 0.42, skin.r - skin.b) * (1.0 - smoothstep(0.075, 0.088, abs(at.x - 0.517))) * smoothstep(0.35, 0.37, at.y) * top;
       float runs = exp(-sq((at.y - 1.35 + fract(uTime / 3.4) * 1.4) * 8.0)); // a shine runs down through it with every beat

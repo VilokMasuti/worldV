@@ -9,7 +9,7 @@ const SOURCE = ["I am", "the source", "of all"];
 const MOVES = ["From me", "everything moves"];
 
 // Every letter knows its number in the whole quote, so the light reaches one after the other, and how far it stands from the middle of its
-// sentence (0 to 1), so the focus can spread from there
+// sentence (0 to 1), so they can come from there
 function Sentence({ lines, firstNumber, className }: { lines: string[]; firstNumber: number; className: string }) {
   const middle = (lines.join(" ").length - 1) / 2;
   let place = -1;
