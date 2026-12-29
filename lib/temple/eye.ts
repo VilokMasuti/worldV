@@ -20,7 +20,7 @@ function drawLines() {
 const frag = /* glsl */ `
   ${NOISE} in vec2 vUv; out vec4 o;
   uniform sampler2D uOpen, uClosed, uRelief, uLines, uPage; uniform vec4 uPlace, uGold[6]; uniform vec2 uSize; // uPlace: the middle of the iris on the screen, its radius, and how wide the face is. uPage: the white page that comes
-  uniform float uSoft, uKindle, uTilak, uFace, uLids, uGaze, uDive, uTime, uDay, uFocus; // uFocus: how far he is out of focus, in steps of the picture
+  uniform float uKindle, uTilak, uFace, uLids, uGaze, uDive, uTime, uDay, uFocus; // uFocus: how far he is out of focus, in steps of the picture
   const float SHAPE = ${FACE.shape.toFixed(4)}; const vec2 SQUARE = vec2(SHAPE, 1.0), PUPIL = vec2(${FACE.pupilX}, ${FACE.pupilY}), OTHER = vec2(${FACE.otherX.toFixed(4)}, ${FACE.pupilY});
   float bright(vec3 c) { return dot(c, vec3(0.3, 0.5, 0.2)); }
   float sq(float x) { return x * x; } // pow() of a number below zero is not defined on every graphics card
@@ -72,8 +72,8 @@ const frag = /* glsl */ `
       light = paint * (1.0 - tilak) * vec3(1.0, 0.55, 0.27) * falls * 0.50 * uKindle + (paint * cold * 1.7 + vec3(1.0, 0.42, 0.09) * hot * 0.8) * tilak * vec3(1.0, 0.80, 0.70) * uKindle + paint * (1.0 - 0.55 * gold) * 1.25 * uFace;
       // His own eyes light his lids and his cheeks
       vec2 l = (at - PUPIL) * SQUARE, k = (at - OTHER) * SQUARE; light += paint * vec3(1.0, 0.60, 0.28) * uGaze * 1.6 * (exp(-dot(l, l) * 55.0) + exp(-dot(k, k) * 55.0));
-      float curved = (at.x - 0.517) * (at.x - 0.517); vec2 away = (at - vec2(0.517, 0.47)) / vec2(0.515, 0.57); if (uSoft > 0.5) light *= smoothstep(0.0, 0.17, at.y - curved) * smoothstep(0.0, 0.14, 1.0 - at.y - curved) * mix(0.35 + 0.65 * smoothstep(0.0, 0.16, 0.5 - abs(vUv.x - 0.5)), 1.0, smoothstep(0.0, 0.08, uDive)); // it has soft sides too, until we go in
-      else light *= (1.0 - smoothstep(0.45, 1.02, length(away))) * smoothstep(0.0, 0.16, at.y) * smoothstep(0.0, 0.08, 1.0 - at.y);
+      vec2 away = (at - vec2(0.517, 0.47)) / vec2(0.515, 0.57);
+      light *= (1.0 - smoothstep(0.45, 1.02, length(away))) * smoothstep(0.0, 0.16, at.y) * smoothstep(0.0, 0.08, 1.0 - at.y);
       light *= 1.0 - 0.9 * smoothstep(0.50, 0.78, uDive); // so near, the skin has no more detail
     }
     // The temple is the iris, under his lids: dark at its rim, in the shadow of the lid, and with the wet light of the real eye on it
@@ -99,6 +99,6 @@ const frag = /* glsl */ `
 export function createEye({ open, closed, relief }: Record<"open" | "closed" | "relief", THREE.Texture>) {
   return fsMaterial(frag, {
     uOpen: V(open), uClosed: V(closed), uRelief: V(relief), uPage: V(null), uDay: V(0), uLines: V(drawLines()), uGold: V(TILAK),
-    uPlace: V(new THREE.Vector4()), uSize: V(new THREE.Vector2()), uKindle: V(0), uTilak: V(1), uFace: V(0), uLids: V(0), uGaze: V(0), uDive: V(0), uSoft: V(0), uTime: V(0), uFocus: V(0),
+    uPlace: V(new THREE.Vector4()), uSize: V(new THREE.Vector2()), uKindle: V(0), uTilak: V(1), uFace: V(0), uLids: V(0), uGaze: V(0), uDive: V(0), uTime: V(0), uFocus: V(0),
   }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor });
 }

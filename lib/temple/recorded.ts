@@ -1,5 +1,5 @@
 // The film for phones. A phone cannot calculate the temple sixty times in a second, so here it is recorded, and the scroll turns its pages. The video chip of the
-// phone unpacks the pictures, and between two of them we mix, so a slow finger sees no steps. The recording is made by archive/film-tools/record.mjs.
+// phone unpacks the pictures. Between two of them we mix for a moment, so a slow finger sees no steps, and at rest one whole picture is seen. The recording is made by archive/film-tools/record.mjs.
 import { LONG } from "./film.ts";
 
 type Index = { wide: number; high: number; from: number; step: number; film: number; group: number; file: number; sizes: number[] };
@@ -14,14 +14,25 @@ async function chooseName(canvas: HTMLCanvasElement) {
   const { deviceMemory = 8 } = navigator as { deviceMemory?: number };
   return deviceMemory >= 8 && canvas.clientWidth * devicePixelRatio > 950 && (await isSupported({ codec: SHARP, codedWidth: 1080, codedHeight: 2272, hardwareAcceleration: "prefer-hardware" })) ? "sharp" : "tall";
 }
+const HELD = 3; // pictures on the graphics card: the one we see, the one we mix it with, and one more for the way back
+const MOST_ON_THE_WAY = 8, PATIENCE = 150; // pictures inside the video chip, and milliseconds until we ask it to hand over what it still holds
 const MOST_WIDE = 1440; // pixels of the canvas. The recording has no more detail than that
 
 // Which picture belongs to this place of the film. 12.3 is the twelfth one with a little of the next
 export const frameAt = (position: number, { from, step, film }: Pick<Index, "from" | "step" | "film">) => Math.min(film - 1, Math.max(0, (position * LONG - from) / step));
-// Only a whole group of pictures can be unpacked. We hold two: the one we look at, and the one the visitor scrolls to. The first is the more urgent one
-export function groupsFor(frame: number, direction: number, group: number, count: number) {
-  const now = Math.floor(frame), next = Math.min(count - 1, now + 1), far = direction < 0 ? Math.max(0, next - group + 1) : Math.min(count - 1, now + group - 1);
-  return [...new Set([now, next, far].map((one) => Math.floor(one / group)))].slice(0, 2);
+// Two pictures on top of each other look blurred. So for most of the way between them only one is seen, and when the finger rests the film goes on to the nearer one
+export const mixAt = (share: number) => { const t = Math.min(1, Math.max(0, (share - 0.3) / 0.4)); return t * t * (3 - 2 * t); };
+export function settle(shown: number, frame: number, isResting: boolean, seconds: number) {
+  const goal = isResting ? Math.round(frame) : frame, next = goal + (shown - goal) * Math.exp(-seconds * 14);
+  return !isResting || Math.abs(goal - next) < 0.01 ? goal : next;
+}
+// A picture can only be unpacked after the ones before it in its group, because it only holds what has changed since then. The first of a group is a whole picture.
+// So we go on where the video chip is, or begin again at the start of the group. In a fling the whole picture is enough, and the chip keeps up with the finger
+export function piecesFor(needed: number[], lastGiven: number, group: number, isFling: boolean) {
+  const first = needed[0], groupStart = first - (first % group);
+  if (isFling) return { from: groupStart, to: groupStart };
+  const canGoOn = lastGiven >= groupStart - 1 && lastGiven < first;
+  return { from: canGoOn ? lastGiven + 1 : groupStart, to: needed[needed.length - 1] };
 }
 
 export const canPlay = () => "VideoDecoder" in window; // browsers only have it on https and on localhost
@@ -43,6 +54,8 @@ export async function createRecorded(canvas: HTMLCanvasElement, { signal, positi
   // The video chip first, and only without one the processor
   const configs = (["prefer-hardware", "no-preference"] as const).map((hardwareAcceleration): VideoDecoderConfig => ({ codec: name === "sharp" ? SHARP : CODEC, codedWidth: wide, codedHeight: high, optimizeForLatency: true, hardwareAcceleration }));
   const config = (await isSupported(configs[0])) ? configs[0] : configs[1], { sizes } = index, count = sizes.length;
+  const starts: number[] = []; // where each picture begins inside its file
+  sizes.forEach((_, i) => starts.push(i % file === 0 ? 0 : starts[i - 1] + sizes[i - 1]));
   if (!(await isSupported(config))) throw new Error("This browser cannot unpack the recording.");
 
   // The files come one after the other, and the one we need now comes before all others
@@ -65,7 +78,7 @@ export async function createRecorded(canvas: HTMLCanvasElement, { signal, positi
       const here = Math.floor(frame / file), left = files.map((_, n) => n).filter((n) => !loaded[n]).sort((a, b) => Math.abs(a - here - 0.4) - Math.abs(b - here - 0.4)); // the next one before the last one
       if (left.length === 0) return;
       await load(left[0]).catch(() => new Promise((done) => setTimeout(done, 3000)));
-      wakeDecoder();
+      wake();
     }
   }
 
@@ -77,61 +90,73 @@ export async function createRecorded(canvas: HTMLCanvasElement, { signal, positi
   const spot = (what: string) => gl.getUniformLocation(program, what), spots = { share: spot("uShare"), part: spot("uPart") };
   gl.uniform1i(spot("uNow"), 0); gl.uniform1i(spot("uNext"), 1);
   function blankPicture() {
-    const texture = gl!.createTexture(); gl!.bindTexture(gl!.TEXTURE_2D, texture); gl!.texStorage2D(gl!.TEXTURE_2D, 1, gl!.RGBA8, wide, high);
+    const texture = gl!.createTexture(); gl!.bindTexture(gl!.TEXTURE_2D, texture);
     for (const [what, how] of [[gl!.TEXTURE_WRAP_S, gl!.CLAMP_TO_EDGE], [gl!.TEXTURE_WRAP_T, gl!.CLAMP_TO_EDGE], [gl!.TEXTURE_MIN_FILTER, gl!.LINEAR]]) gl!.texParameteri(gl!.TEXTURE_2D, what, how);
     return texture;
   }
-  // Room for two groups. `has` says which pictures of the group are already there
-  const rooms = [0, 1].map(() => ({ group: -1, isFull: false, has: new Array<boolean>(group).fill(false), textures: Array.from({ length: group }, blankPicture) }));
+  const held = Array.from({ length: HELD }, () => ({ frame: -Infinity, texture: blankPicture() }));
 
-  let frame = frameAt(position(), index), direction = 1, tail = 0, request = 0, last = 0, drawn = "", isOver = false;
-  let wakeDecoder = () => {};
+  let frame = frameAt(position(), index), shown = frame, tail = 0, request = 0, last = 0, drawn = "", isOver = false;
 
-  // Unpacks what is needed, one group after the other. Between two of them it looks where the visitor is now. In a fling only the first picture of a group is
-  // unpacked, eight times as fast, so also a weak chip keeps up with the finger
-  async function unpack() {
-    let room = rooms[0], fault: Error | undefined, before = frame;
-    const decoder = new VideoDecoder({
-      error: (error) => { fault = error; },
-      output: (picture) => {
-        const i = Math.round(picture.timestamp / 1000) - room.group * group;
-        if (!isOver && i >= 0 && i < group) { gl!.activeTexture(gl!.TEXTURE0); gl!.bindTexture(gl!.TEXTURE_2D, room.textures[i]); gl!.texSubImage2D(gl!.TEXTURE_2D, 0, 0, 0, wide, high, gl!.RGBA, gl!.UNSIGNED_BYTE, picture); room.has[i] = true; drawn = ""; }
-        picture.close(); wake();
-      },
-    });
-    decoder.configure(config);
-    try {
-      while (!isOver) {
-        const wanted = groupsFor(frame, direction, group, count), isFling = Math.abs(frame - before) > group, missing = wanted.find((one) => !rooms.some((room) => room.group === one && (room.isFull || isFling)) && loaded[Math.floor((one * group) / file)]);
-        for (const part of wanted.map((one) => Math.floor((one * group) / file))) if (!loaded[part]) load(part).then(() => wakeDecoder(), () => {}); // only for a file that is still missing, or this would wake itself for ever
-        before = frame;
-        if (missing === undefined) { await new Promise<void>((done) => { wakeDecoder = done; }); continue; }
-        const away = (one: { group: number }) => Math.abs(one.group - frame / group); // the picture we see right now stays until a nearer one is there
-        room = rooms.find((one) => one.group === missing) ?? rooms.filter((one) => !wanted.includes(one.group)).sort((a, b) => away(b) - away(a))[0] ?? rooms[1];
-        if (room.group !== missing) { room.group = missing; room.has.fill(false); }
-        room.isFull = !isFling;
-        const first = missing * group, part = Math.floor(first / file); let at = 0;
-        for (let i = part * file; i < first; i++) at += sizes[i];
-        for (let i = first; i < Math.min(count, first + (isFling ? 1 : group)); i++) { decoder.decode(new EncodedVideoChunk({ type: i === first ? "key" : "delta", timestamp: i * 1000, data: new Uint8Array(loaded[part]!, at, sizes[i]) })); at += sizes[i]; }
-        await decoder.flush();
-        if (fault) throw fault;
-      }
-    } finally { if (decoder.state !== "closed") decoder.close(); }
+  const onTheWay = new Set<number>(); // pictures that the video chip is unpacking
+  let lastGiven = -1, lastAnswer = 0, isFlushing = false;
+  const decoder = new VideoDecoder({ output: takePicture, error: breakDown });
+  decoder.configure(config);
+
+  function breakDown(error: Error) {
+    if (isOver || signal.aborted) return;
+    console.error("The recording could not be unpacked.", error); onBroken();
+  }
+
+  // A picture comes out of the video chip. It takes the place of the one that is furthest away from what we see
+  function takePicture(picture: VideoFrame) {
+    const number = Math.round(picture.timestamp / 1000), awayFrom = (one: number) => Math.abs(one - shown);
+    onTheWay.delete(number); lastAnswer = performance.now();
+    const furthest = held.reduce((a, b) => (awayFrom(b.frame) > awayFrom(a.frame) ? b : a));
+    if (!isOver && !pictureAt(number) && awayFrom(number) < awayFrom(furthest.frame)) {
+      gl!.activeTexture(gl!.TEXTURE0); gl!.bindTexture(gl!.TEXTURE_2D, furthest.texture);
+      // texImage2D and not texSubImage2D: on Android the first stays on the graphics card (under 1 ms), the second goes through the processor (60 ms) and stops the page
+      gl!.texImage2D(gl!.TEXTURE_2D, 0, gl!.RGBA, gl!.RGBA, gl!.UNSIGNED_BYTE, picture);
+      furthest.frame = number; drawn = "";
+    }
+    picture.close(); // gives its memory back at once
+    wake();
+  }
+
+  // Gives the video chip only what is missing for the picture we want to see
+  function unpackMissing(isFling: boolean) {
+    const now = Math.floor(shown), needed = (shown === now ? [now] : [now, Math.min(count - 1, now + 1)]).filter((one) => !pictureAt(one));
+    if (needed.length === 0 || isFlushing) return;
+    if (onTheWay.has(needed[0]) || onTheWay.size >= MOST_ON_THE_WAY) return askForRest();
+    const { from, to } = piecesFor(needed, lastGiven, group, isFling);
+    if (isFling && (pictureAt(from) || onTheWay.has(from))) return;
+    for (let i = from; i <= to; i++) {
+      const part = Math.floor(i / file), data = loaded[part];
+      if (!data) { load(part).then(wake, () => {}); return; }
+      if (onTheWay.size === 0) lastAnswer = performance.now();
+      decoder.decode(new EncodedVideoChunk({ type: i % group === 0 ? "key" : "delta", timestamp: i * 1000, data: new Uint8Array(data, starts[i], sizes[i]) }));
+      onTheWay.add(i); lastGiven = i;
+    }
+  }
+  // Some video chips keep the last pictures until more come. After a flush they have to begin with a whole picture again
+  function askForRest() {
+    if (performance.now() - lastAnswer < PATIENCE) return;
+    isFlushing = true;
+    decoder.flush().then(() => { isFlushing = false; lastGiven = -1; onTheWay.clear(); wake(); }, () => {}); // a fault goes to breakDown
   }
 
   function resize() {
     const { clientWidth, clientHeight } = canvas, sharp = Math.min(devicePixelRatio, MOST_WIDE / Math.min(clientWidth, clientHeight));
     canvas.width = Math.round(clientWidth * sharp); canvas.height = Math.round(clientHeight * sharp); drawn = "";
   }
-  const pictureAt = (i: number) => { const room = rooms.find((one) => one.group === Math.floor(i / group)); return room?.has[i % group] ? room.textures[i % group] : undefined; };
+  function pictureAt(number: number) { return held.find((one) => one.frame === number)?.texture; }
   // While a picture is still on its way we show the nearest one that is there, so the film never stands still under a finger
   function nearest(to: number) {
-    let best = -1;
-    for (const room of rooms) room.has.forEach((has, i) => { const one = room.group * group + i; if (has && (best < 0 || Math.abs(one - to) < Math.abs(best - to))) best = one; });
-    return best;
+    const best = held.reduce((a, b) => (Math.abs(b.frame - to) < Math.abs(a.frame - to) ? b : a));
+    return Math.max(-1, best.frame);
   }
   function draw() {
-    const now = Math.floor(frame), next = Math.min(count - 1, now + 1), isThere = pictureAt(now) && pictureAt(next), a = isThere ? now : nearest(frame), b = isThere ? next : a, share = isThere ? frame - now : 0, what = `${a} ${b} ${share.toFixed(3)}`;
+    const now = Math.floor(shown), next = shown === now ? now : Math.min(count - 1, now + 1), isThere = pictureAt(now) && pictureAt(next), a = isThere ? now : nearest(shown), b = isThere ? next : a, share = isThere ? mixAt(shown - now) : 0, what = `${a} ${b} ${share.toFixed(3)}`;
     if (a < 0 || what === drawn) return isThere;
     drawn = what;
     const screen = canvas.width / canvas.height, own = wide / high;
@@ -147,10 +172,11 @@ export async function createRecorded(canvas: HTMLCanvasElement, { signal, positi
     const at = position(), before = frame, step = Math.min(0.1, (now - last) / 1000); last = now;
     tail = at >= 1 ? Math.min(count - film, tail + step * TAIL_PACE) : 0; // at the end the leaves go on falling
     frame = Math.min(count - 1, frameAt(at, index) + tail);
-    if (frame !== before) { direction = Math.sign(frame - before); wakeDecoder(); }
+    const wasShown = shown; shown = settle(shown, frame, frame === before, step);
+    unpackMissing(Math.abs(frame - before) > group);
     const isThere = draw();
     onPlace(Math.max(0, at));
-    if (frame !== before || !isThere || (at >= 1 && tail < count - film)) wake();
+    if (frame !== before || shown !== wasShown || !isThere || (at >= 1 && tail < count - film)) wake();
   }
   function wake() {
     if (request || isOver) return;
@@ -158,19 +184,17 @@ export async function createRecorded(canvas: HTMLCanvasElement, { signal, positi
   }
 
   function dispose() {
-    isOver = true; wakeDecoder(); cancelAnimationFrame(request); watcher.disconnect();
+    isOver = true; if (decoder.state !== "closed") decoder.close(); cancelAnimationFrame(request); watcher.disconnect();
     gl!.getExtension("WEBGL_lose_context")?.loseContext(); // gives everything on the graphics card back at once
   }
   const watcher = new ResizeObserver(() => { if (canvas.clientWidth === 0) return; if (isTall(canvas) !== wasTall) return onTurned(); resize(); draw(); wake(); }); // a turned phone gets the other recording
   await load(Math.floor(frame / file));
   resize();
-  const working = unpack();
-  working.catch((error) => { if (!isOver && !signal.aborted) { console.error("The recording could not be unpacked.", error); onBroken(); } });
   const latest = performance.now() + 8000;
   while (!pictureAt(Math.floor(frame))) {
     if (signal.aborted || performance.now() > latest) { dispose(); throw new Error("The first picture of the recording did not come."); }
+    shown = frame = Math.round(frameAt(position(), index)); unpackMissing(false);
     await new Promise((done) => setTimeout(done, 16));
-    frame = frameAt(position(), index); wakeDecoder();
   }
   return { start() { last = performance.now(); draw(); onPlace(Math.max(0, position())); watcher.observe(canvas); loadAll(); wake(); }, wake, dispose, name, seen: () => ({ frame, drawn }) }; // seen: so a check can see whether the picture follows the scroll
 }

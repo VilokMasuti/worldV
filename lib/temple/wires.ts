@@ -160,7 +160,7 @@ export function createWires(body: THREE.Texture, isSmall: boolean) {
       // The first stretch from his back never swings, so no wave and no visitor can bring a stream into his hands
       for (let k = 0; k < count * POINTS; k++) { const swings = smooth(4, 14, k % POINTS) * smooth(POINTS - 1, POINTS - 8, k % POINTS); for (let c = 0; c < 3; c++) values[k * 4 + c] = rest[k * 3 + c] + off[k * 3 + c] * swings; }
       answers.forEach(({ spark, surge }, i) => {
-        const { goesIn, comesOut } = breathAt(time, i), { near, far, wakes, comes, swells } = poseOf(ten[i]), full = Math.max(0.4 * wakes, 0.4 * comes, 0.9 * swells); // the points also carry what the whole stream needs to know, one number each
+        const { goesIn, comesOut } = breathAt(time, i), { near, far, wakes, swells } = poseOf(ten[i]), full = Math.max(0.4 * wakes, 0.9 * swells); // the points also carry what the whole stream needs to know, one number each
         [far, spark, surge, goesIn, comesOut, full, near].forEach((value, j) => { values[(i * POINTS + j) * 4 + 3] = value; });
       });
       points.needsUpdate = true;

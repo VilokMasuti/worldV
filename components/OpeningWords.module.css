@@ -28,6 +28,8 @@
 }
 .scroll {
   bottom: calc(100vh - 100svh + max(72px, 8svh));
-  font-size: clamp(11px, 1.55svh, 26px);
-  color: rgb(190 158 108);
+  font-size: clamp(10px, min(3.4vw, max(13px, 1.55svh)), 26px);
+  letter-spacing: 0.12em; /* the longest line has to fit on the smallest phone */
+  padding-left: 0.12em;
+  color: rgb(206 174 122);
 }

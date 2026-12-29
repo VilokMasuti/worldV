@@ -66,16 +66,6 @@ export function standsHome(stone: number, shape: number, well: Well, spin: numbe
   const c = Math.abs(Math.cos(tilt - lean)), s = Math.abs(Math.sin(tilt - lean));
   return { ...middle, high: Math.min(wide / (shape * c + s), tall / (shape * s + c)), lean };
 }
-// Out of his stone, round Krishna. All ten are equally large and equally far from each other, on an oval that leaves him free. Everything is counted in heights of Krishna,
-// so on every screen they stay far away from us and close to him
-export function standsRound(slot: number, look: Look): Stand {
-  const feet = toScreen(look, { x: 0, y: 0, z: 0.75 }), head = toScreen(look, { x: 0, y: 1, z: 0.75 }), tall = head.y - feet.y, angle = ((slot * 36 - 18) * Math.PI) / 180;
-  return { x: Math.cos(angle) * 0.45 * tall, y: (feet.y + head.y) / 2 + (0.045 + Math.sin(angle) * 0.69) * tall, high: 0.235 * tall, lean: 0, near: feet.near };
-}
-export function standsBetween(home: Stand, round: Stand, share: number): Stand {
-  const mix = (what: keyof Stand) => home[what] + (round[what] - home[what]) * share;
-  return { x: mix("x"), y: mix("y"), high: mix("high"), lean: mix("lean"), near: mix("near") };
-}
 export function backOf({ x, y, high, lean }: Stand, avatar: number) {
   const { shape, back } = FIGURES[avatar], toX = (back[0] - 0.5) * shape * high, toY = (0.5 - back[1]) * high, c = Math.cos(lean), s = Math.sin(lean);
   return { x: x + toX * c - toY * s, y: y + toX * s + toY * c };

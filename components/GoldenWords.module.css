@@ -102,7 +102,7 @@
    needs all its strength for the film, so only opacity and transform move, and only for a whole line. */
 @media (max-aspect-ratio: 4/5) {
   .words {
-    padding-bottom: calc(100lvh - 100svh + 6.7svh);
+    padding-bottom: calc(100lvh - 100svh + max(72px, 9svh)); /* above the chakra and the link in the corners */
     font-size: min(11vw, 5.8svh);
   }
   .line {

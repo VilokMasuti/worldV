@@ -1,4 +1,4 @@
-// The ten avatars as gold statues, in front of the wall and behind Krishna. Their pictures come one by one after the film has begun, and each becomes one layer on the graphics card
+// The ten avatars as gold statues, each in his own stone, over the end of his stream. Their pictures come one by one after the film has begun, and each becomes one layer on the graphics card
 import * as THREE from "three";
 import { FIGURES, type Stand } from "./niches";
 import { fetchFile, NAMES, toTexture, unpack } from "./pictures";
@@ -11,25 +11,24 @@ const PACK = /* glsl */ `
     o = vec4(clamp(uGrey.x * pow(clamp(grey, 0.0, 1.0), uGrey.y), 0.0, 1.0) * mix(0.6, 1.0, inner), texture(uShape, vUv).rg, smoothstep(0.30, 0.85, c.a)); }`;
 
 const vert = HEAD + /* glsl */ `
-  in vec3 position; in float aNumber; uniform vec4 uStand[10], uState[10]; uniform vec3 uFigure[10], uPort; uniform vec2 uTan, uHub; uniform float uPart;
+  in vec3 position; in float aNumber; uniform vec4 uStand[10], uState[10]; uniform vec3 uFigure[10], uPort; uniform vec2 uTan, uHub;
   out vec2 vUv, vAt, vSee, vTurn, vLamp; flat out float vLayer; flat out vec4 vState; flat out vec3 vFigure;
   void main() {
     int i = int(aNumber); vec4 stand = uStand[i]; vState = uState[i]; vFigure = uFigure[i]; vLayer = aNumber;
-    if (vState.x < 0.004 || uPart < 0.5 && vState.y < 0.02) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-    vec2 corner = position.xy * (uPart < 0.5 ? 0.62 : 0.5), own = corner * vec2(vFigure.x, 1.0) * stand.z; vTurn = vec2(cos(stand.w), sin(stand.w));
-    vec2 at = stand.xy + vec2(own.x * vTurn.x - own.y * vTurn.y, own.x * vTurn.y + own.y * vTurn.x) + (uPart < 0.5 ? vec2(0.05, -0.05) * stand.z : vec2(0.0));
+    if (vState.x < 0.004) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+    vec2 corner = position.xy * 0.5, own = corner * vec2(vFigure.x, 1.0) * stand.z; vTurn = vec2(cos(stand.w), sin(stand.w));
+    vec2 at = stand.xy + vec2(own.x * vTurn.x - own.y * vTurn.y, own.x * vTurn.y + own.y * vTurn.x);
     vUv = corner + 0.5; vAt = corner * vec2(vFigure.x, 1.0); vLamp = normalize(uHub - stand.xy + 1e-4);
     vec2 aspect = vec2(uTan.x / uTan.y, 1.0), screen = at / aspect * uPort.z + uPort.xy; vSee = at / aspect + 0.5;
     gl_Position = vec4(screen * 2.0 - 1.0, 0.0, 1.0);
   }`;
 const frag = HEAD + /* glsl */ `
-  in vec2 vUv, vAt, vSee, vTurn, vLamp; flat in float vLayer; flat in vec4 vState; flat in vec3 vFigure; out vec4 o; // vState: how much of him is there, how far he has left his stone, the light at his back, and the answer of his edge
-  uniform highp sampler2DArray uTen; uniform sampler2D uBody; uniform vec3 uEye; uniform vec2 uTan; uniform float uShift, uPart;
+  in vec2 vUv, vAt, vSee, vTurn, vLamp; flat in float vLayer; flat in vec4 vState; flat in vec3 vFigure; out vec4 o; // vState: how much of him is there, how golden the wall is, the light at his back, and the answer of his edge
+  uniform highp sampler2DArray uTen; uniform sampler2D uBody; uniform vec3 uEye; uniform vec2 uTan; uniform float uShift;
   float alphaAt(float blur) { vec2 out_ = max(abs(vUv - 0.5) - 0.5, 0.0); return textureLod(uTen, vec3(clamp(vUv, 0.0, 1.0), vLayer), blur).a * (1.0 - smoothstep(0.0, 0.10, out_.x + out_.y)); }
   void main() {
     vec2 body = uEye.xy + ((vSee * 2.0 - 1.0) * uTan + vec2(0.0, uShift)) * (uEye.z - 0.75), at = vec2(body.x / 0.6548 + 0.478, body.y / 1.183 + 0.078), in_ = step(vec2(0.0), at) * step(at, vec2(1.0));
     float free = (1.0 - min(1.0, texture(uBody, clamp(at, 0.0, 1.0)).a * 1.08) * in_.x * in_.y) * vState.x;
-    if (uPart < 0.5) { o = vec4(0.0, 0.0, 0.0, 0.85 * alphaAt(4.5) * vState.y * free); return; } // his shadow on the wall
     vec4 seen = texture(uTen, vec3(vUv, vLayer)); float a = seen.a * free; if (a < 0.004) discard;
     vec2 flat_ = seen.gb * 2.0 - 1.0; vec3 n = normalize(vec3(flat_.x * vTurn.x - flat_.y * vTurn.y, flat_.x * vTurn.y + flat_.y * vTurn.x, sqrt(max(1.0 - dot(flat_, flat_), 0.01))));
     // The chakra is his lamp
@@ -50,15 +49,13 @@ export function createStatues(shared: Record<string, { value: unknown }>, isSmal
   quad.setAttribute("aNumber", new THREE.InstancedBufferAttribute(Float32Array.from({ length: 10 }, (_, i) => i), 1));
   const stands = Array.from({ length: 10 }, () => new THREE.Vector4()), states = Array.from({ length: 10 }, () => new THREE.Vector4()), hub = V(new THREE.Vector2());
   const uniforms = { ...shared, uTen: V(pictures.texture), uStand: V(stands), uState: V(states), uHub: hub, uFigure: V(FIGURES.map(({ shape, back }) => new THREE.Vector3(shape, (back[0] - 0.5) * shape, 0.5 - back[1]))) };
-  const meshes = [0, 1].map((part) => {
-    const mesh = new THREE.Mesh(quad, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms: { ...uniforms, uPart: V(part) }, depthTest: false, depthWrite: false, side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
-    return Object.assign(mesh, { frustumCulled: false, renderOrder: part ? 3 : -1 }); // the shadows lie under the streams, the statues over them
-  });
+  const mesh = new THREE.Mesh(quad, new THREE.RawShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: vert, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false, side: THREE.DoubleSide, transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor }));
+  Object.assign(mesh, { frustumCulled: false, renderOrder: 3 }); // over the streams, so a stream always ends behind him
   const pack = fsMaterial(PACK, { uPicture: V(null), uShape: V(null), uGrey: V(new THREE.Vector2()) });
   let isLoaded = false;
   return {
-    meshes, pack, isLoaded: () => isLoaded,
-    stand(avatar: number, { x, y, high, lean }: Stand, there: number, out: number, back: number, answer: number) { stands[avatar].set(x, y, high, lean); states[avatar].set(isLoaded ? there : 0, out, back, answer); },
+    mesh, pack, isLoaded: () => isLoaded,
+    stand(avatar: number, { x, y, high, lean }: Stand, there: number, gilded: number, back: number, answer: number) { stands[avatar].set(x, y, high, lean); states[avatar].set(isLoaded ? there : 0, gilded, back, answer); },
     lampAt(x: number, y: number) { hub.value.set(x, y); },
     // One avatar in one picture of the film, and only while the visitor rests, if he rests at all
     async load(renderer: THREE.WebGLRenderer, signal: AbortSignal, rests: () => Promise<void>) {
