@@ -1,0 +1,154 @@
+/* data-speech is "waits", "said" or "heard", see speechAt() in lib/temple/film.ts. Every state holds the way into it, so the words can turn round
+   at any moment. Every letter lies there twice: in gold, and (::after) in white light, which only shines for a moment when the light runs through. */
+.words {
+  position: absolute;
+  inset: auto 0 0;
+  margin: 0;
+  padding: 22svh 0 calc(100vh - 100svh + 7.4svh);
+  padding-bottom: calc(100lvh - 100svh + 7.4svh);
+  font-size: clamp(20px, min(5.5vw, 7.8svh), 260px);
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+/* The temple gets darker below him, so the gold can be read. */
+.words::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(transparent, rgb(5 3 2 / 0.7) 45%, rgb(5 3 2 / 0.93));
+  opacity: 0;
+  transition: opacity 900ms var(--ease-climb);
+}
+.words[data-speech="said"]::before {
+  opacity: 1;
+}
+
+/* The indent is as wide as the space behind the last letter, so the line stands exactly in the middle. */
+.source,
+.moves {
+  position: relative;
+  letter-spacing: var(--space);
+  text-indent: var(--space);
+}
+.source {
+  --space: 0.085em;
+}
+.moves {
+  --space: 0.17em;
+  margin-top: 1em;
+  font-size: max(0.43em, 13px);
+}
+
+.letter {
+  --comes: calc(var(--aside) * 600ms); /* the focus spreads from the middle */
+  --shines: calc(var(--number) * 75ms + 1200ms); /* the light runs from left to right */
+  position: relative;
+  color: transparent;
+  background: linear-gradient(#e9ddba 24%, #dcc087 46%, #c99a48 68%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  opacity: 0.006; /* nobody sees it, but the browser has painted the letters before they are needed, and the film does not stop for them */
+  filter: blur(0.16em);
+  transition:
+    opacity 600ms var(--ease-climb) calc((1 - var(--aside)) * 200ms),
+    filter 600ms var(--ease-climb) calc((1 - var(--aside)) * 200ms);
+}
+.moves .letter {
+  --comes: calc(var(--aside) * 500ms + 1400ms);
+}
+.words[data-speech="said"] .letter {
+  opacity: 1;
+  filter: none;
+  transition:
+    opacity 1000ms cubic-bezier(0.33, 0, 0.3, 1) var(--comes),
+    filter 1000ms cubic-bezier(0.33, 0, 0.3, 1) var(--comes);
+}
+/* They leave all together, and stay sharp. */
+.words[data-speech="heard"] .letter {
+  opacity: 0;
+  filter: none;
+  transition:
+    opacity 550ms var(--ease-climb),
+    filter 550ms var(--ease-climb);
+}
+
+/* The light in a letter. It comes with opacity and goes with the filter: two values that wait for each other make one flash, and a flash made of
+   transitions can turn round halfway, which keyframes cannot. */
+.letter::after {
+  content: attr(data-letter);
+  position: absolute;
+  inset: 0 auto auto 0;
+  text-indent: 0;
+  color: #fff7e2;
+  text-shadow:
+    0 0 0.05em #ffdf9e,
+    0 0 0.16em #ffb04a,
+    0 0 0.3em #ff9430,
+    0 0 0.55em #ff8a24;
+  opacity: 0;
+  filter: opacity(1);
+  transition:
+    opacity 300ms var(--ease-climb),
+    filter 0s 300ms; /* ready for the next time, as soon as nobody sees it */
+}
+.words[data-speech="said"] .letter::after {
+  opacity: 1;
+  filter: opacity(0);
+  transition:
+    opacity 240ms ease-out var(--shines),
+    filter 420ms ease-in-out calc(var(--shines) + 140ms);
+}
+
+/* One line would be too small to read on a phone. Here nothing is blurred: the light itself brings the letters, line by line, and they stay. */
+@media (max-aspect-ratio: 4/5) {
+  .words {
+    padding-bottom: calc(100lvh - 100svh + 6.7svh);
+    font-size: min(11vw, 5.8svh);
+  }
+  .line {
+    display: block;
+    letter-spacing: var(--space);
+    text-indent: var(--space);
+  }
+  .source {
+    --space: 0.14em;
+  }
+  .source .line {
+    font-size: 0.512em;
+  }
+  .source .line:nth-child(2) {
+    --space: 0.075em;
+    margin: 0.19em 0 0.26em;
+    font-size: 1em;
+  }
+  .moves {
+    --space: 0.15em;
+    margin-top: 2.2em;
+    font-size: max(0.384em, 12px);
+  }
+  .moves .line + .line {
+    margin-top: 0.5em;
+  }
+  .letter,
+  .moves .letter {
+    --comes: calc(var(--number) * 65ms);
+    --shines: calc(var(--number) * 65ms + 60ms);
+    filter: none;
+  }
+  .words[data-speech="said"] .letter {
+    transition: opacity 320ms ease-out var(--comes);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .words[data-speech] .letter {
+    filter: none;
+    transition: opacity 600ms linear;
+  }
+  .words[data-speech] .letter::after {
+    display: none;
+  }
+}

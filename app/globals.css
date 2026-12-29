@@ -8,9 +8,4 @@
 
 html {
   background: black;
-  scrollbar-gutter: stable; /* the page keeps its width while the film plays by itself */
-}
-html.lenis-stopped,
-html:has([data-words="waiting"]) {
-  overflow: clip;
 }

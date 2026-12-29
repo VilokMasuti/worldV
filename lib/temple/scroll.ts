@@ -1,99 +1,57 @@
-// The scroll. Lenis gives it weight, ScrollTrigger says where we are, and GSAP plays two parts by itself: the opening with the
-// name, and the greatest moment in slow motion.
+// The scroll. It belongs to the visitor alone: nothing is ever locked and nothing moves by itself, from the name to the last picture and back.
+// Lenis reads the wheel and the finger, ScrollTrigger knows where the film begins and ends, and one spring makes the movement smooth.
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import Lenis from "lenis";
-import { entersPeak, OPENING, PEAK } from "./film";
+import { OPENING, WEIGHT } from "./film";
+import { pull } from "./spring";
 
-const PULL = 14; // how hard somebody has to scroll back before the peak lets go. A trackpad trembles a little on its own
-const BACK_KEYS = ["Escape", "ArrowUp", "PageUp", "Home"];
-
+const JUMP = 0.5; // a link that goes further than this is followed at once
 export type Scroll = ReturnType<typeof createScroll>;
 
-// `onAwake` is given when the name still stands there. Then the page waits for open()
-export function createScroll(area: HTMLElement, stage: HTMLElement, onMove: () => void, onAwake?: () => void) {
+// A position is a place of the film. The opening with the name lies before it, from -OPENING.long to 0
+export function createScroll(area: HTMLElement, stage: HTMLElement, onMove: () => void) {
   gsap.registerPlugin(ScrollTrigger);
   ScrollTrigger.config({ ignoreMobileResize: true }); // the bar of a phone comes and goes all the time
   const listeners = new AbortController(), { signal } = listeners;
-  const lenis = new Lenis({ lerp: 0.07, wheelMultiplier: 0.85 });
-  const long = () => area.offsetHeight - stage.clientHeight, topOf = (place: number) => area.getBoundingClientRect().top + scrollY + place * long();
-  let isAsleep = onAwake !== undefined;
-  const film = { place: 0, left: 0, lit: isAsleep ? 0 : 1 }; // left: for how many seconds the name is already leaving. lit: his tilak
-  let before = -1, held = scrollY, peak: gsap.core.Timeline | undefined;
+  const lenis = new Lenis({ lerp: 0.1 });
+  const trigger = ScrollTrigger.create({ trigger: area, start: "top top", end: () => `+=${area.offsetHeight - stage.clientHeight}`, invalidateOnRefresh: true });
+  const long = 1 + OPENING.long;
+  const topOf = (position: number) => trigger.start + ((position + OPENING.long) / long) * (trigger.end - trigger.start);
+  const positionOf = (top: number) => Math.min(1, Math.max(0, (top - trigger.start) / (trigger.end - trigger.start || 1))) * long - OPENING.long;
+  const at = { value: positionOf(scrollY), speed: 0 }, isReload = at.value > OPENING.waits;
+  const kept = { position: at.value, wide: innerWidth }; // where the visitor is, for a phone that is turned
+  let isReady = isReload;
 
-  function follow({ progress }: { progress: number }) {
-    if (peak || isAsleep) return;
-    if (before >= 0 && entersPeak(before, progress)) return play();
-    before = film.place = progress;
-    onMove();
+  // A turned phone has another height, so the same line of the page would be another place of the film
+  function onRefresh() {
+    if (innerWidth !== kept.wide && kept.position < 1) lenis.scrollTo(topOf(kept.position), { immediate: true, force: true });
+    kept.wide = innerWidth;
   }
-  const trigger = ScrollTrigger.create({ trigger: area, start: "top top", end: () => `+=${long()}`, invalidateOnRefresh: true, onUpdate: follow, onRefresh: follow });
-
-  function open() {
-    if (!isAsleep || peak) return;
-    peak = gsap.timeline({ onUpdate: onMove, onComplete: () => letGo(OPENING.awake) })
-      .to(film, { left: OPENING.gone, duration: OPENING.gone, ease: "none" })
-      .to(film, { lit: 1, duration: OPENING.lit - OPENING.lands, ease: "sine.inOut" }, OPENING.lands)
-      .to(film, { place: OPENING.awake, duration: OPENING.open - OPENING.lit, ease: "none" }, OPENING.lit);
+  function tick(seconds: number, milliseconds: number) {
+    lenis.raf(seconds * 1000);
+    // The spring follows the raw goal of the scroll, not the one Lenis has already smoothed. Two of them would feel like rubber
+    const wanted = positionOf(lenis.targetScroll), goal = isReady ? wanted : Math.min(wanted, OPENING.waits), before = at.value;
+    if (Math.abs(goal - at.value) > JUMP) { at.value = goal; at.speed = 0; } else pull(at, goal, Math.min(milliseconds, 100) / 1000, WEIGHT);
+    if (Math.abs(goal - at.value) < 0.00002 && Math.abs(at.speed) < 0.0002) { at.value = goal; at.speed = 0; }
+    if (at.value !== before) onMove();
   }
-  function play() {
-    lenis.stop();
-    held = scrollY;
-    film.place = PEAK.from;
-    peak = gsap.timeline({ onUpdate: onMove, onComplete: () => letGo(PEAK.to) })
-      .to(film, { place: PEAK.strikes, duration: 1.5, ease: "none" }) // dark and silence
-      .to(film, { place: PEAK.stand, duration: 3.6, ease: "none" }) // the ten strike, pair after pair
-      .to(film, { place: PEAK.light, duration: 4, ease: "sine.inOut" }) // light falls on them from above
-      .to(film, { place: PEAK.to, duration: 4.4, ease: "none" }); // and it reaches his face
-  }
-  // Gives the scroll back. `place` is where the page then stands, without it the visitor has already gone somewhere else
-  function letGo(place?: number) {
-    peak?.kill();
-    peak = undefined;
-    if (isAsleep) {
-      isAsleep = false;
-      film.lit = 1;
-      onAwake!();
-    }
-    lenis.start();
-    if (place === undefined) {
-      before = -1; // a jump never starts the peak
-      trigger.update();
-      return follow(trigger); // the trigger may have moved already, while nobody listened
-    }
-    before = film.place = place;
-    lenis.scrollTo(topOf(place), { immediate: true, force: true });
-    onMove();
-  }
-  function leave() {
-    if (!peak || isAsleep) return; // the opening has nothing above it
-    letGo(PEAK.from - 0.004);
-    lenis.scrollTo(topOf(PEAK.from - 0.05), { duration: 1.6 });
-  }
-
+  ScrollTrigger.addEventListener("refresh", onRefresh);
   lenis.on("scroll", ScrollTrigger.update);
-  lenis.on("virtual-scroll", ({ deltaY }) => {
-    if (deltaY < -PULL) leave();
-    // Whoever wants to go on gets there sooner, but only when his tilak burns, or when all ten stand
-    if (peak && deltaY > PULL && (isAsleep ? film.lit === 1 : film.place >= PEAK.stand)) peak.timeScale(2.5);
-  });
-  addEventListener("keydown", (event) => { if (BACK_KEYS.includes(event.key)) leave(); }, { signal });
-  // A link or a search in the page can still move it
-  addEventListener("scroll", () => { if ((peak || isAsleep) && Math.abs(scrollY - held) > innerHeight * 0.2) letGo(); }, { signal, passive: true });
-  const tick = (seconds: number) => lenis.raf(seconds * 1000);
+  lenis.on("scroll", onMove); // below the film the place stays 1, but the film has to live again as soon as it is seen
+  addEventListener("scroll", () => {
+    if (lenis.isScrolling === "smooth" && Math.abs(scrollY - lenis.animatedScroll) > 3) lenis.reset(); // somebody took the scrollbar
+    if (innerWidth === kept.wide) kept.position = positionOf(scrollY);
+  }, { signal, passive: true });
   gsap.ticker.add(tick);
-  gsap.ticker.lagSmoothing(0);
-  if (isAsleep) lenis.stop();
-  follow(trigger);
 
   return {
-    open,
-    goal: () => film.place,
-    left: () => film.left,
-    lit: () => film.lit,
+    position: () => at.value,
+    // Until the film is loaded the golden O waits before us, wherever the page is. Then it goes on from there
+    ready() { isReady = true; },
     dispose() {
       listeners.abort();
-      peak?.kill();
+      ScrollTrigger.removeEventListener("refresh", onRefresh);
       trigger.kill();
       gsap.ticker.remove(tick);
       lenis.destroy();

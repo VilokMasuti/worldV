@@ -24,13 +24,15 @@ function turned(bitmap: ImageBitmap) {
   return board;
 }
 
-async function fetchFile(name: string) {
+export async function fetchFile(name: string) {
   const answer = await fetch(FOLDER + name);
   if (!answer.ok) throw new Error(`${name}: ${answer.status}`);
   return answer.blob();
 }
-async function unpack(file: Blob, isPremultiplied = false) {
+// Unpacked here, beside the page. A normal image is unpacked in the moment it is drawn first, and the film would stop for it
+export async function unpack(file: Blob, isPremultiplied = false, isTurned = true) {
   const how = { premultiplyAlpha: isPremultiplied ? "premultiply" : "none", colorSpaceConversion: "none" } as const;
+  if (!isTurned) return createImageBitmap(file, how);
   if (await (canTurn ??= turnsPictures())) return createImageBitmap(file, { ...how, imageOrientation: "flipY" });
   const upsideDown = await createImageBitmap(file, how), board = turned(upsideDown);
   upsideDown.close();
@@ -81,18 +83,16 @@ export async function loadPictures(isSmall: boolean) {
   const picture = async (name: string, isPremultiplied = false) => { const bitmap = await unpack(await fetchFile(name), isPremultiplied); made.push(bitmap); return bitmap; };
   try {
     const half = isSmall ? "-small" : "";
-    const ofTen = (nameOf: (name: string) => string, isPremultiplied = false) => Promise.all(NAMES.map((name) => picture(nameOf(name), isPremultiplied)));
-    const [open, closed, relief, god, cosmos, iris, body, shape, deep, chakra, limbNear, limbFar] = await Promise.all([
-      picture(`face-open${half}.webp`), picture(`face-closed${half}.webp`), picture("face-relief.webp"), picture(`cosmos-god${half}.webp`), picture(`cosmos${half}.webp`), picture(`iris${half}.webp`),
+    const [open, closed, relief, body, shape, deep, chakra] = await Promise.all([
+      picture(`face-open${half}.webp`), picture(`face-closed${half}.webp`), picture("face-relief.webp"),
       picture("krishna.webp", true), picture("krishna-shape.webp"), picture("krishna-depth-split.png"), picture("chakra-silver.webp", true),
-      picture("limb-a.webp"), picture("limb-b.webp"),
     ]);
-    const [walls, gold, carved, shapes, depths] = await Promise.all([
+    const [walls, gold] = await Promise.all([
       // These are the largest pictures. All of them are loaded as files, and each one is only unpacked when it is its turn
       Promise.all([...NAMES, "plain"].map(async (name) => { const file = await fetchFile(`wall-${name}${half}.webp`); return () => unpack(file); })),
-      ofTen((name) => `gold-${name}.png`), ofTen((name) => `${name}${isSmall ? "-phone" : "-small"}.webp`, true), ofTen((name) => `${name}-shape.webp`), ofTen((name) => `depth-${name}.webp`),
+      Promise.all(NAMES.map((name) => picture(`gold-${name}.png`))),
     ]);
-    return { open, closed, relief, god, cosmos, iris, body, shape, deep, chakra, limbNear, limbFar, walls, gold, carved, shapes, depths };
+    return { open, closed, relief, body, shape, deep, chakra, walls, gold };
   } catch (error) {
     made.forEach((bitmap) => bitmap.close()); // one file is missing, so the others give their memory back
     throw error;

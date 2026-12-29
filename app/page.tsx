@@ -8,7 +8,7 @@ export default function Home() {
         Skip the film
       </a>
       <TempleFilm />
-      {/* The white wall of the morning goes on here. The next part of the site begins on it. */}
+      {/* The white wall with his face goes on here. The next part of the site begins on it. */}
       <div id="after" tabIndex={-1} className="h-svh outline-none bg-[#f8f6f1]" />
     </main>
   );

@@ -1,7 +1,7 @@
 /* The way to scroll. The stage stays on the screen until the film is over, then the white page comes. */
 .film {
   position: relative;
-  height: 1100vh;
+  height: 1796vh; /* 100 for the name, 1596 for the film and 100 for the stage itself, see OPENING in lib/temple/film.ts */
 }
 /* The largest height of a phone's screen, so its address bar never changes the picture. */
 .stage {
@@ -42,11 +42,8 @@
   inset: auto 0 22px; /* for browsers without svh */
   inset: auto 0 calc(100vh - 100svh + max(22px, env(safe-area-inset-bottom)));
   pointer-events: none;
-  transition: opacity 0.6s var(--ease-climb);
 }
-.film:not([data-part="opening"]) :is(.more, [data-words]),
-.film:not([data-part="opening"]) [data-over-stills],
-.film[data-part="morning"] .sound {
+.film:not([data-part="opening"], [data-part="name"]) [data-over-stills] {
   opacity: 0;
   visibility: hidden;
 }
@@ -60,109 +57,80 @@
     rgb(231 226 214 / 0.18);
   animation: fall 2.4s var(--ease-climb) infinite;
 }
-/* The sound: a tiny chakra in the corner. It turns while there is sound, and rests when there is none. */
+/* The sound: a small chakra in the corner. Dim and still when it is silent, bright and turning while the song plays, see Chakra.tsx. */
 .sound {
+  --chakra: clamp(30px, 3.4svh, 64px);
   position: absolute;
   right: max(12px, env(safe-area-inset-right));
   bottom: 12px;
   bottom: calc(100vh - 100svh + max(12px, env(safe-area-inset-bottom)));
-  width: 48px;
-  height: 48px;
+  display: grid;
+  place-items: center;
+  width: calc(var(--chakra) + 18px); /* never smaller than 48px, for a thumb */
+  aspect-ratio: 1;
   border-radius: 50%;
+  color: rgb(240 198 118);
   cursor: pointer;
-  transition:
-    opacity 0.6s var(--ease-climb),
-    visibility 0.6s,
-    transform 160ms var(--ease-arrive);
   -webkit-tap-highlight-color: transparent;
 }
+.sound svg {
+  position: relative;
+  width: var(--chakra);
+  opacity: 0.55;
+  transition: opacity 700ms var(--ease-arrive);
+}
+/* The glow lies behind the wheel and does not turn, so it is painted only once. */
 .sound::before {
   content: "";
   position: absolute;
-  inset: 9px;
+  inset: 0;
   border-radius: 50%;
-  background: rgb(93% 77% 45%);
-  opacity: 0.55;
-  -webkit-mask:
-    radial-gradient(circle, black 0 2px, transparent 2.6px 100%),
-    radial-gradient(circle, transparent 0 11.8px, black 12.4px 14px, transparent 14.6px),
-    conic-gradient(
-      from -5deg,
-      black 0 10deg,
-      transparent 10deg 45deg,
-      black 45deg 55deg,
-      transparent 55deg 90deg,
-      black 90deg 100deg,
-      transparent 100deg 135deg,
-      black 135deg 145deg,
-      transparent 145deg 180deg,
-      black 180deg 190deg,
-      transparent 190deg 225deg,
-      black 225deg 235deg,
-      transparent 235deg 270deg,
-      black 270deg 280deg,
-      transparent 280deg 315deg,
-      black 315deg 325deg,
-      transparent 325deg
-    );
-  mask:
-    radial-gradient(circle, black 0 2px, transparent 2.6px 100%),
-    radial-gradient(circle, transparent 0 11.8px, black 12.4px 14px, transparent 14.6px),
-    conic-gradient(
-      from -5deg,
-      black 0 10deg,
-      transparent 10deg 45deg,
-      black 45deg 55deg,
-      transparent 55deg 90deg,
-      black 90deg 100deg,
-      transparent 100deg 135deg,
-      black 135deg 145deg,
-      transparent 145deg 180deg,
-      black 180deg 190deg,
-      transparent 190deg 225deg,
-      black 225deg 235deg,
-      transparent 235deg 270deg,
-      black 270deg 280deg,
-      transparent 280deg 315deg,
-      black 315deg 325deg,
-      transparent 325deg
-    );
-  animation: breathe 5s ease-in-out infinite;
-  transition:
-    opacity 300ms var(--ease-arrive),
-    background-color 300ms var(--ease-arrive);
+  background: radial-gradient(closest-side, rgb(255 172 66 / 0.5), rgb(255 150 40 / 0.16) 60%, transparent);
+  opacity: 0;
+  transition: opacity 700ms var(--ease-arrive);
+}
+.sound[data-on="true"] svg {
+  opacity: 1;
 }
 .sound[data-on="true"]::before {
-  opacity: 1;
-  background: rgb(93% 77% 45%);
-  animation: turn 14s linear infinite;
-}
-.sound:active {
-  transform: scale(0.94);
+  opacity: 0.8;
 }
 .sound:focus-visible {
-  outline: 2px solid rgb(74% 69% 60%);
-  outline-offset: -6px;
+  outline: 2px solid rgb(240 198 118);
+  outline-offset: -2px;
+}
+.sound:focus-visible svg {
+  opacity: 1;
 }
 @media (hover: hover) and (pointer: fine) {
+  .sound:hover svg {
+    opacity: 1;
+  }
   .sound:hover::before {
     opacity: 1;
   }
+}
+/* His eyes open, but the browser still holds the song back: the chakra breathes once, and says that a touch would wake it. */
+.sound[data-calling="true"] svg {
+  animation: breathe-in 3.2s ease-in-out;
+}
+.sound[data-calling="true"]::before {
+  animation: breathe-glow 3.2s ease-in-out;
 }
 @keyframes fall {
   to {
     background-position: 0 34px;
   }
 }
-/* There is sound here, if you touch it. */
-@keyframes breathe {
-  50% {
+@keyframes breathe-in {
+  45% {
     opacity: 1;
+    transform: scale(1.12);
   }
 }
-@keyframes turn {
-  to {
-    transform: rotate(360deg);
+@keyframes breathe-glow {
+  45% {
+    opacity: 1;
   }
 }
 
@@ -172,5 +140,8 @@
   }
   .more::after {
     animation: none;
+  }
+  .sound[data-calling="true"] svg {
+    animation-name: breathe-glow; /* only brighter, not larger */
   }
 }

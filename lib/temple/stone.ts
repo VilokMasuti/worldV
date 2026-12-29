@@ -1,10 +1,10 @@
 // Puts the eleven stones of the wall into one texture on the graphics card, once, when the page opens.
 import * as THREE from "three";
+import { STONE } from "./sizes";
 import { fsMaterial, pass, V } from "./vendor/arrow-post.js";
 
 // An empty canvas that is never on the page. Older Safari has no OffscreenCanvas
 export const blank = (width: number, height: number) => Object.assign(document.createElement("canvas"), { width, height });
-export const STONE = { wide: 1024, high: 1600, most: 0.25 }; // the size of the carved pictures
 const STEEP = 8; // how the slopes were packed into the pictures
 // Each picture holds four grey tiles: how far a point stands out, its slope to the side and upwards, and the open air it sees
 const SURFACE = /* glsl */ `
