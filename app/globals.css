@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* The curves of every movement in the page itself. The film has its own in lib/krishna/timeline.ts. */
+/* The curves of every movement in the page itself. The film has its own in lib/temple/film.ts. */
 :root {
   --ease-arrive: cubic-bezier(0.23, 1, 0.32, 1); /* comes in and settles */
   --ease-climb: cubic-bezier(0.645, 0.045, 0.355, 1); /* light that comes and goes */
@@ -8,6 +8,9 @@
 
 html {
   background: black;
+  scrollbar-gutter: stable; /* the page keeps its width while the film plays by itself */
 }
-
-@custom-variant lang-en (&:lang(en));
+html.lenis-stopped,
+html:has([data-words="waiting"]) {
+  overflow: clip;
+}
