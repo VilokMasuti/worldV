@@ -17,7 +17,7 @@ import styles from "./TempleFilm.module.css";
 const DESCRIPTION =
   "The name Vilok stands in royal golden letters. Its O comes nearer like a gate, and we go through it. Behind it a tilak lights up between two brows, and its light finds the sleeping face of black Krishna. He opens his eyes, and he himself stands in both of them. We go into one. " +
   "Inside he floats in an endless round temple, a burning chakra behind his head, and the ten avatars carved in its walls turn to gold. The temple goes dark. " +
-  "Then his ten avatars turn to gold in the wall one after the other, from Matsya to Kalki, and from the back of each one a stream of light winds in a spiral to his back. When all ten are joined, golden light runs over every ring of the wall, and the ten step out and stand round him. He says: I am the source of all. From me everything moves. Bhagavad Gita 10.8. " +
+  "Then his ten avatars turn to gold in the wall one after the other, from Matsya to Kalki, and from the back of each one a stream of light winds in a spiral to his back. When all ten are joined, golden light runs over every ring of the wall. He says: I am the source of all. From me everything moves. Bhagavad Gita 10.8. " +
   "The light of the ten goes home into him, and we return through the same eye. He closes his eyes, and it becomes day: his sleeping face is on a white wall. White comes slowly from all sides until his whole face is white. Then the gold of his tilak begins to glow, the only colour on him. A pink and an orange maple open their leaves before it.";
 const STILLS = [1, 2, 3, 4, 5, 6, 7, 8];
 const PATIENCE = 20000; // milliseconds. On a slow line the row of pictures is shown until the film is there
@@ -86,17 +86,18 @@ export function TempleFilm() {
     }
 
     let leftOfStills: number | undefined; // how far the name has left while the still pictures are shown
-    let stills = new AbortController();
+    let stills = new AbortController(), stillsShown = false;
     function showStills() {
       stills.abort();
       stills = new AbortController();
+      stillsShown = true;
       const follow = () => {
         const share = -area.getBoundingClientRect().top / (area.offsetHeight - canvas.clientHeight);
         setStill(Math.round(Math.min(1, Math.max(0, share)) * (STILLS.length - 1)));
         const now = partAt(share * (1 + OPENING.long) - OPENING.long);
         setPart(now);
         speak(Math.min(1, Math.max(0, share * (1 + OPENING.long) - OPENING.long)));
-        leftOfStills = now === "name" || now === "opening" ? 0 : OPENING.gone;
+        leftOfStills = now === "name" ? 0 : OPENING.gone; // the name never stands over his face
       };
       follow();
       addEventListener("scroll", follow, { signal: stills.signal, passive: true });
@@ -134,7 +135,10 @@ export function TempleFilm() {
       const isOldCard = (trial?.getParameter(trial.MAX_TEXTURE_SIZE) ?? 0) < 4096; // the large pictures do not fit on it
       trial?.getExtension("WEBGL_lose_context")?.loseContext(); // a page may only have a few of them
       if (round > MOST_ROUNDS || !trial || wayRef.current === "stills") { clearTimeout(late); return showStills(); }
-      if (round > 0) showStills(); // it was already running, so the screen must not go dark until it is back
+      // The film was already running, or the page opens somewhere in the middle: the screen must not be dark until the film is there
+      const isInside = () => scrollY > innerHeight * 1.5;
+      if (round > 0 || isInside()) showStills();
+      else addEventListener("scroll", () => { if (!film && !stillsShown && isInside()) showStills(); }, { signal, passive: true });
       const isSmall = isOldCard || Math.min(screen.width, screen.height) < 700 || matchMedia("(pointer: coarse)").matches || ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) <= 4 || navigator.hardwareConcurrency <= 4; // a tablet has the memory of a phone, and an old laptop its speed
       const [{ createRecorded, canPlay }, { createScroll }] = await Promise.all([import("@/lib/temple/recorded"), import("@/lib/temple/scroll")]);
       if (signal.aborted) return;
@@ -229,7 +233,7 @@ export function TempleFilm() {
             <canvas key={round} ref={canvasRef} className={`${styles.picture} ${isReady ? styles.ready : ""}`} role="img" aria-label="A film of Krishna, moved by scrolling" aria-hidden={!isReady} />
             <p className="sr-only">{DESCRIPTION}</p>
             {isOver &&
-              STILLS.map((number, place) => Math.abs(place - still) < 2 && ( // only the ones we need soon, the film is still loading
+              STILLS.map((number, place) => Math.abs(place - still) < 2 && ( // only the ones we need soon, a phone that has lost its canvas is short of memory
                 <picture key={number} className={`${styles.still} ${place === still ? styles.ready : ""}`}>
                   <source media="(max-aspect-ratio: 4/5)" srcSet={`/krishna/film/phone-${number}.webp`} />
                   <img src={`/krishna/film/wide-${number}.webp`} alt="" />

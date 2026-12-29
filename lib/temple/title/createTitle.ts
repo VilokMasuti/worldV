@@ -5,8 +5,8 @@ import { LENS_SHADER, TITLE_SHADER } from "./titleShader";
 
 // The first thing on the page, and it arrives like the title of a film: the letters already stand in the dark, a warm light finds the
 // O first and then the others, and the name comes nearer very slowly. When the visitor scrolls, the light leaves the others and the O comes loose,
-// a heavy oval ring of gold. It comes to us, swings a little like a gate, and we go through it. Right before our eye it
-// is out of focus, like everything that is too near to a lens. Behind it his tilak lights up.
+// a heavy oval ring of gold. It comes to us, swings a little like a gate, and we go through it. On a computer it
+// is out of focus right before our eye, like everything that is too near to a lens. On a phone everything stays sharp. Behind it his tilak lights up.
 // It has a small canvas of its own and does not need three.js, so it is there before the film has been loaded.
 
 const ARRIVED = 4; // seconds until the name and both lines below it can be read
@@ -167,8 +167,8 @@ export function createTitle(words: HTMLElement, options: { isStill: boolean; isS
     set("uTurn", swings * 0.5, swings * 0.10);
     set("uRingLight", 1.25);
     // Our eye finds the name at the beginning. Then it follows the O, so the other letters go out of focus, and when the ring passes right before our eye it does too
-    set("uSoft", Math.log2(1 + (unit * 7) * Math.max(1 - calm(part(time, 0, 1.9)), calm(part(left, 0.1, 0.9)))));
-    const disc = Math.min(height, width * 1.2) * 0.030 * calm(part(passes, 0.10, 0.62)), isSoft = disc > 0.5, coarse = disc > 5 ? 2 : 1; // what is so soft needs only a quarter of the pixels
+    set("uSoft", options.isSmall ? 0 : Math.log2(1 + (unit * 7) * Math.max(1 - calm(part(time, 0, 1.9)), calm(part(left, 0.1, 0.9)))));
+    const disc = options.isSmall ? 0 : Math.min(height, width * 1.2) * 0.030 * calm(part(passes, 0.10, 0.62)), isSoft = disc > 0.5, coarse = disc > 5 ? 2 : 1; // what is so soft needs only a quarter of the pixels
     set("uLooks", coarse > 1 ? 2 : options.isSmall ? 2 : 4);
     set("uPixel", coarse);
     gl.bindFramebuffer(gl.FRAMEBUFFER, isSoft ? nearFrame : null);
@@ -182,7 +182,7 @@ export function createTitle(words: HTMLElement, options: { isStill: boolean; isS
       gl.uniform2f(lensSpots.uScreen, width, height);
       gl.uniform2f(lensSpots.uPart, Math.floor(width / coarse) / width, Math.floor(height / coarse) / height);
       gl.uniform1f(lensSpots.uDisc, disc);
-      gl.uniform1f(lensSpots.uTaps, options.isSmall ? 18 : 32);
+      gl.uniform1f(lensSpots.uTaps, 32);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       gl.useProgram(program);
       gl.bindTexture(gl.TEXTURE_2D, texture);

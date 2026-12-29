@@ -1,7 +1,7 @@
 /* The way to scroll. The stage stays on the screen until the film is over, then the white page comes. */
 .film {
   position: relative;
-  height: 1976vh; /* 100 for the name, 1776 for the film and 100 for the stage itself, see OPENING in lib/temple/film.ts */
+  height: 1900vh; /* 100 for the name, 1700 for the film and 100 for the stage itself, see OPENING in lib/temple/film.ts */
 }
 /* The largest height of a phone's screen, so its address bar never changes the picture. */
 .stage {
@@ -22,11 +22,20 @@
   opacity: 0;
   transition: opacity 0.8s var(--ease-climb);
 }
+/* The new picture comes over the old one, and the old one goes when nobody sees it. If both were half there, his face would be seen twice, and dimmed. */
 .still {
   position: absolute;
   inset: 0;
   opacity: 0;
-  transition: opacity 0.9s var(--ease-climb);
+  transition: opacity 0s 250ms;
+}
+.still.ready {
+  z-index: 1;
+  transition: opacity 250ms ease-out;
+}
+/* What stands over the pictures. */
+.still ~ * {
+  z-index: 2;
 }
 .still img {
   object-fit: cover;
@@ -43,7 +52,8 @@
   inset: auto 0 calc(100vh - 100svh + max(22px, env(safe-area-inset-bottom)));
   pointer-events: none;
 }
-.film:not([data-part="opening"], [data-part="name"]) [data-over-stills] {
+.film:not([data-part="opening"], [data-part="name"]) [data-over-stills],
+.film:not([data-part="name"]) [data-over-stills="true"] {
   opacity: 0;
   visibility: hidden;
 }
@@ -164,7 +174,8 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .still {
+  .still,
+  .still.ready {
     transition: none;
   }
   .more::after {
