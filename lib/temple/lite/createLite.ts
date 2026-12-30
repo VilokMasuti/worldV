@@ -106,7 +106,6 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     found = new THREE.WebGLRenderTarget(Math.ceil(wallPicture.width / FOUND_PART), Math.ceil(wallPicture.height / FOUND_PART), flat);
     wall.paint.uniforms.uFound.value = found.texture;
     him.uniforms.uWall.value = wallPicture.texture;
-    canvas.dataset.wall = ratio.toFixed(2); // for the readout in Why.tsx
     glow.hdr = new THREE.WebGLRenderTarget(wide, high, flat);
     glow.mips = [4, 8, 16, 32, 64].map((part) => new THREE.WebGLRenderTarget(Math.ceil(wide / part), Math.ceil(high / part), flat)); // the glow is soft, so small pictures are enough
     eye.uniforms.uSize.value.set(size.wide / size.high, high);
@@ -236,7 +235,7 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     draw();
     onPlace(heardAt(state.place, turns.isJoined()));
     const next = watch(passed);
-    if (next === 0) return onTooSlow(`at ${Math.round(state.place * LONG)}, ${Math.round(passed)} ms, ${canvas.dataset.costs ?? ""}`);
+    if (next === 0) return onTooSlow(`at ${Math.round(state.place * LONG)}, ${Math.round(passed)} ms`);
     if (next !== ratio) { ratio = next; resize(); draw(); }
   }
   function wake() {
@@ -295,18 +294,6 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     if (signal.aborted) giveUp("The page does not want the film any more.");
   }
   watch = createSharpness(ratio, most);
-
-  // Only for the readout in Why.tsx: what each part costs on this phone, in milliseconds
-  function timeParts(parts: Record<string, () => void>) {
-    const costs = Object.entries(parts).map(([name, work]) => {
-      const run = (times: number) => { const began = performance.now(); for (let i = 0; i < times; i++) work(); renderer.setRenderTarget(glow.mips[4]); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.HALF_FLOAT, new Uint16Array(4)); return performance.now() - began; };
-      run(1);
-      return `${name} ${Math.min(...[1, 2, 3].map(() => (run(10) - run(2)) / 8)).toFixed(1)}`;
-    });
-    canvas.dataset.costs = `${canvas.dataset.costs ?? ""} ${costs.join(", ")}`.trim();
-  }
-  const isWatched = new URLSearchParams(location.search).has("why");
-  if (isWatched) timeParts({ find: () => pass(renderer, wall.find, found!), wall: () => pass(renderer, wall.paint, wallPicture!), him: () => pass(renderer, him, glow.hdr!), eye: () => pass(renderer, eye, glow.hdr!), glow: () => glow.bloom(renderer), look: () => pass(renderer, look, null) });
 
   function startHere() { goTo(position()); const { wires: comes, taken, view } = momentAt(state.place); turns.set(comes, taken); state.view.value = view; }
   // The pictures of the ten come after the film has begun, one by one, in moments without a scroll. But nobody waits for ever

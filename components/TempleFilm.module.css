@@ -45,11 +45,12 @@
   opacity: 0.999;
 }
 
+/* The stage is as high as the screen without the address bar. dvh follows that bar, so what stands at the lower edge stays there when the bar goes away. */
 /* Nothing is written on his face, only a line of light that falls: there is more below. */
 .more {
   position: absolute;
-  inset: auto 0 22px; /* for browsers without svh */
-  inset: auto 0 calc(100vh - 100svh + max(22px, env(safe-area-inset-bottom)));
+  inset: auto 0 22px; /* for browsers without dvh */
+  inset: auto 0 calc(100vh - 100dvh + max(22px, env(safe-area-inset-bottom)));
   pointer-events: none;
 }
 .film:not([data-part="opening"], [data-part="name"]) [data-over-stills],
@@ -72,7 +73,7 @@
   position: absolute;
   left: max(8px, env(safe-area-inset-left));
   bottom: 12px;
-  bottom: calc(100vh - 100svh + max(12px, env(safe-area-inset-bottom)));
+  bottom: calc(100vh - 100dvh + max(12px, env(safe-area-inset-bottom)));
   display: grid;
   place-items: center;
   min-height: 48px; /* for a thumb */
@@ -102,7 +103,7 @@
   position: absolute;
   right: max(12px, env(safe-area-inset-right));
   bottom: 12px;
-  bottom: calc(100vh - 100svh + max(12px, env(safe-area-inset-bottom)));
+  bottom: calc(100vh - 100dvh + max(12px, env(safe-area-inset-bottom)));
   display: grid;
   place-items: center;
   width: calc(var(--chakra) + 18px); /* never smaller than 48px, for a thumb */
