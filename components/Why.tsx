@@ -21,10 +21,11 @@ export function Why() {
     const timer = setInterval(() => {
       const { deviceMemory, connection } = navigator as { deviceMemory?: number; connection?: { saveData?: boolean; effectiveType?: string } };
       const video = performance.getEntriesByType("resource").map((one) => one.name.match(/recorded\/(\w+)\.json/)?.[1]).find(Boolean);
-      const film = document.querySelector("canvas[role=img]");
+      const film = document.querySelector<HTMLCanvasElement>("canvas[role=img]");
       const shown = document.querySelector("section[data-part] picture") ? "STILL PICTURES" : film?.getAttribute("aria-hidden") !== "false" ? "loading" : video ? "video" : "drawn live";
       setReport([
         `showing: ${shown}${video ? ` (${video})` : ""}`,
+        `drawn: ${film?.width}x${film?.height} pixels, ${((film?.width ?? 0) / innerWidth).toFixed(2)} for one CSS pixel`,
         `smoothness: ${pictures} pictures a second, longest stop ${Math.round(longest)} ms`,
         `phone: ${screen.width}x${screen.height} x${devicePixelRatio.toFixed(2)}, memory ${deviceMemory ?? "?"}, ${navigator.userAgent.match(/Chrome\/\d+/)?.[0] ?? "not Chrome"}`,
         `less motion: ${matchMedia("(prefers-reduced-motion: reduce)").matches}, data saver: ${connection?.saveData ?? false}, line: ${connection?.effectiveType ?? "?"}`,

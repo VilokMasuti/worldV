@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { FILM, heardAt, LONG, momentAt, OPENING, openingAt, partAt, SONG, speechAt, WEIGHT, WHITE, type Moment } from "../lib/temple/film.ts";
 import { frameAt, mixAt, piecesFor, settle } from "../lib/temple/recorded.ts";
 import { createPace, MOST_LINES } from "../lib/temple/pace.ts";
+import { createSharpness, LEAST_SHARP } from "../lib/temple/lite/sharpness.ts";
 import { dampingRatio, pull } from "../lib/temple/spring.ts";
 import { placeLetters } from "../lib/temple/title/letters.ts";
 import { createFall } from "../lib/temple/garden/fall.ts";
@@ -266,6 +267,17 @@ test("a slow graphics card gets fewer lines, a capped browser keeps its sharp pi
   assert.equal(run(() => 90), 0); // too slow for the film
   let calls = 0;
   assert.equal(run(() => (++calls < 300 ? 34 : 70)), 0); // capped first, and later too hot
+});
+
+test("the live film for phones draws fewer pixels before it drops pictures", () => {
+  // timeOf: how long one picture takes when so many pixels are drawn for one CSS pixel
+  const play = (watch: (ms: number) => number, timeOf: (ratio: number) => number, pictures: number, ratio = 2.5) => { for (let i = 0; i < pictures && ratio > 0; i++) ratio = watch(timeOf(ratio)); return ratio; };
+  assert.equal(play(createSharpness(2.5), () => 16.7, 3000), 2.5, "a fast phone keeps every pixel");
+  const cost = (ratio: number) => Math.max(8.3, 4.5 * ratio ** 2), slow = play(createSharpness(2.5), cost, 3000);
+  assert.ok(slow < 2.5 && slow >= LEAST_SHARP && cost(slow) <= 18.5, "a slower phone gets fewer pixels until it is smooth");
+  assert.equal(play(createSharpness(2.5), () => 33.3, 3000), 2.5, "a phone that only shows 30 pictures keeps its sharp picture");
+  assert.equal(play(createSharpness(2.5), () => 120, 3000), 0, "a hopeless phone gets the recording");
+  assert.equal(play(createSharpness(1.8, 2.5), () => 8.3, 3000, 1.8), 2.5, "a phone with time left becomes sharper");
 });
 
 test("after a short slowdown the picture becomes sharp again, one step at a time", () => {

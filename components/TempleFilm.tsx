@@ -5,6 +5,7 @@ import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
 import { OPENING, openingAt, partAt, SONG, speechAt, type Part } from "@/lib/temple/film";
 import type { Film } from "@/lib/temple/createFilm";
+import type { Lite } from "@/lib/temple/lite/createLite";
 import type { Recorded } from "@/lib/temple/recorded";
 import type { Scroll } from "@/lib/temple/scroll";
 import { createSound, type Sound } from "@/lib/temple/sound";
@@ -22,8 +23,9 @@ const DESCRIPTION =
 const STILLS = [1, 2, 3, 4, 5, 6, 7, 8];
 const PATIENCE = 20000; // milliseconds. On a slow line the row of pictures is shown until the film is there
 const MOST_ROUNDS = 3; // a phone without enough memory would lose the canvas again and again
-// The film can be shown in three ways: drawn live, as a recording for phones and slow computers, or as a row of still pictures
-type Way = "live" | "recorded" | "stills";
+// The film can be shown in four ways: drawn live, as a recording for phones and slow computers, or as a row of still pictures.
+// "lite" is the lighter live film for phones. It is not finished, so only an address with ?live shows it
+type Way = "live" | "lite" | "recorded" | "stills";
 
 const APPEARS = { initial: { opacity: 0, scale: 0.6 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: 0.6 }, transition: { type: "spring", stiffness: 260, damping: 26 } } as const;
 
@@ -55,7 +57,7 @@ export function TempleFilm() {
     soundRef.current = sound;
     sound?.setMuted(isMuted.current); // a new round keeps the choice of the visitor
     setIsSilent(true);
-    let film: Film | Recorded | undefined;
+    let film: Film | Lite | Recorded | undefined;
     let scroll: Scroll | undefined;
     let title: Title | undefined;
 
@@ -144,7 +146,16 @@ export function TempleFilm() {
       if (signal.aborted) return;
       if (!isForPictures) scroll = createScroll(area, canvas, () => film?.wake()); // at once, so the name answers while the film is still loading
       // No phone can draw the temple live, but its video chip shows the recording without effort
-      wayRef.current ??= isSmall && canPlay() && !isForPictures ? "recorded" : "live";
+      const wantsLite = isSmall && !isOldCard && new URLSearchParams(location.search).has("live");
+      wayRef.current ??= wantsLite ? "lite" : isSmall && canPlay() && !isForPictures ? "recorded" : "live";
+      if (wayRef.current === "lite") {
+        const { createLite } = await import("@/lib/temple/lite/createLite");
+        if (signal.aborted) return;
+        const made = await createLite(canvas, area, { signal, position: () => scroll?.position() ?? 0, onPlace, onTooSlow: () => { console.error("This phone is too slow for the live film."); goOn("recorded"); } });
+        if (signal.aborted) return made.dispose();
+        film = made;
+        return begin(made);
+      }
       if (wayRef.current === "recorded") {
         if (!canPlay()) return goOn("stills");
         try {
@@ -168,7 +179,7 @@ export function TempleFilm() {
       begin(made);
     }
 
-    function begin(film: Film | Recorded) {
+    function begin(film: Film | Lite | Recorded) {
       if (process.env.NODE_ENV === "development") Object.assign(window, { film }); // to look at any place from the console
       film.start();
       scroll?.ready();
@@ -201,7 +212,7 @@ export function TempleFilm() {
       if (signal.aborted) return;
       clearTimeout(late);
       console.error("The film could not be drawn.", error);
-      goOn(wayRef.current === "live" ? "recorded" : "stills");
+      goOn(wayRef.current === "live" || wayRef.current === "lite" ? "recorded" : "stills");
     });
 
     return () => {
