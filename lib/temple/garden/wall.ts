@@ -40,10 +40,11 @@ const frag = (drops: number) => /* glsl */ `
     vec2 to = (at - vec2(0.518, 0.40)) * SHAPE.yx; to.y -= clamp(to.y, 0.0, 0.42); float away = length(to);
     page = mix(page, page * vec3(1.03, 0.86, 0.52), (1.0 - gold) * min(1.0, glow * (0.95 * exp(-away * 11.0) + 0.42 * exp(-away * 3.6)) + 0.5 * hot * exp(-away * 14.0) * uGold * (1.0 - uShine)));
     if (isInside) {
+      vec2 border = smoothstep(vec2(0.0), vec2(0.12), 0.5 - abs(at - 0.5)); float fades = uFalling * border.x * border.y; // or a wide shadow would end in a straight line
       if (uFalling > 0.0) for (int i = 0; i < ${drops}; i++) { // a leaf in the air has a wide, pale shadow, and it runs towards the leaf until both meet where it lies
         vec4 drop = uDrops[i]; if (drop.w < 0.0) continue;
         float gap = 1.0 - drop.w; vec2 off = (at - drop.xy) * vec2(1.0, ${(1 / FACE.shape).toFixed(4)}) + vec2(-0.70, 0.52) * (0.011 + 0.050 * gap);
-        page *= 1.0 - uFalling * mix(0.50, 0.10, gap) * exp(-dot(off, off) / (drop.z * drop.z * mix(0.13, 0.9, gap)));
+        page *= 1.0 - fades * mix(0.50, 0.10, gap) * exp(-dot(off, off) / (drop.z * drop.z * mix(0.13, 0.9, gap)));
       }
     }
     o = vec4(min(page, vec3(1.0)) + (speck(gl_FragCoord.yx) - 0.5) / 255.0, 1.0);

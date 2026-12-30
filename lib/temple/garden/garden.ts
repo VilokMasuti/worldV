@@ -11,12 +11,12 @@ import { createWall } from "./wall";
 
 const SLIDE = new THREE.Vector2(0.95, 0.55); // metres that a shadow moves on the ground for every metre of height
 const SHEET = { x: TREE.x - 6, z: TREE.z - 5, wide: 22, deep: 19 }; // the part of the ground that the shadow can reach
-const TURN = 0.5; // radians. The pink tree is a mirror picture and turned, so the two are not twins
-const MIRROR = new THREE.Matrix4().makeScale(-1, 1, 1);
+export const TURN = 0.5; // radians. The pink tree is a mirror picture and turned, so the two are not twins
+export const MIRROR = new THREE.Matrix4().makeScale(-1, 1, 1);
 const STIFF = 40, SLOWS = 6; // the leaves below a hand: a spring that swings back once or twice
 
 // The shadow of a crown on the ground, drawn from the same moving leaves: low parts in red, the middle in green, the top in blue
-function createSheet(casters: THREE.Mesh[], isSmall: boolean) {
+export function createSheet(casters: THREE.Mesh[], isSmall: boolean) {
   const target = new THREE.WebGLRenderTarget(isSmall ? 768 : 1280, isSmall ? 663 : 1105, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false }), scene = new THREE.Scene();
   for (const { geometry, material } of casters) {
     const seen = material as THREE.ShaderMaterial, isLeaf = Boolean(seen.uniforms.uMaple);
@@ -36,7 +36,7 @@ function createSheet(casters: THREE.Mesh[], isSmall: boolean) {
 }
 
 // That shadow, laid over the ground like a dark glass. The higher a leaf hangs, the softer its shadow
-function createShade(shadow: THREE.Texture, shown: THREE.IUniform<number>) {
+export function createShade(shadow: THREE.Texture, shown: THREE.IUniform<number>) {
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(SHEET.wide * 2, SHEET.deep * 2).rotateX(-Math.PI / 2).translate(SHEET.x, GROUND + 0.01, SHEET.z), new THREE.ShaderMaterial({
     uniforms: { uShadow: { value: shadow }, uShown: shown },
     vertexShader: `varying vec3 vPlace; void main() { vPlace = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,

@@ -5,6 +5,9 @@ import { createMaterial, type GardenFiles, type Shared } from "./shared";
 
 const LEAF_VERTEX = /* glsl */ `
   attribute vec4 aPlace, aTurn, aFront, aBack; varying vec2 vUv; varying vec3 vColour;
+  #ifdef IS_OPENING
+  varying float vOpens; // see lite/garden.ts
+  #endif
   uniform vec3 uLow, uSize; uniform float uBiggest, uIsLoose, uFill; // uIsLoose: 1 on the tree, 0 on the ground. uFill: which layer deeper inside the crown
   void main() {
     vec3 place = uLow + aPlace.xyz * uSize; float size = aPlace.w * uBiggest;
@@ -13,7 +16,11 @@ const LEAF_VERTEX = /* glsl */ `
       place = mix(place, vec3(2.3, max(5.2, place.y * 0.72 + 1.6), -46.0), 0.32 + 0.30 * dice.x * dice.y) + (dice.zxy - 0.5) * vec3(1.3, 0.9, 1.3); size *= 1.22;
     }
     float kind = floor(aFront.w * 255.0 + 0.5), half_ = mod(kind, 2.0), side = mod(floor(kind / 2.0), 2.0) > 0.5 ? -1.0 : 1.0, own = fract(place.x * 7.31 + place.y * 3.17 + place.z * 5.71);
-    size *= smoothstep(0.0, 0.26, uBloom * 1.70 - farAt(place) - own * 0.16 - floor(kind / 4.0) / 63.0 * 0.03 - (0.12 + 0.07 * sin(place.x * 0.9 + place.z * 0.6) + 0.05 * sin(place.x * 2.3 - place.z * 1.7 + 1.3)));
+    float opens = farAt(place) + own * 0.16 + floor(kind / 4.0) / 63.0 * 0.03 + (0.12 + 0.07 * sin(place.x * 0.9 + place.z * 0.6) + 0.05 * sin(place.x * 2.3 - place.z * 1.7 + 1.3));
+    size *= smoothstep(0.0, 0.26, uBloom * 1.70 - opens);
+    #ifdef IS_OPENING
+    vOpens = opens;
+    #endif
     vec3 leaf = vec3((uv.x - 0.5) * side, uv.y, 0.0); leaf.z = -0.35 * (leaf.x * leaf.x + (uv.y - 0.24) * (uv.y - 0.24));
     // A leaf trembles on its stalk, only while a gust passes
     float gust = gustAt(place) * uIsLoose, tremble = sin(uTime * (5.0 + own * 5.0) + own * 40.0) * gust, swing = tremble * 0.38 + gust * 0.15;
@@ -27,11 +34,18 @@ const LEAF_VERTEX = /* glsl */ `
   }`;
 const LEAF_FRAGMENT = /* glsl */ `
   uniform sampler2D uMaple; varying vec2 vUv; varying vec3 vColour;
+  #ifdef IS_OPENING
+  varying float vOpens;
+  #endif
   void main() {
     vec4 leaf = texture2D(uMaple, vUv); vec2 pixel = vUv * vec2(textureSize(uMaple, 0));
     float blur = max(0.0, 0.5 * log2(max(dot(dFdx(pixel), dFdx(pixel)), dot(dFdy(pixel), dFdy(pixel))))), alpha = leaf.a * (1.0 + blur * 0.25), edge = clamp((alpha - 0.45) / max(fwidth(alpha), 0.0001) + 0.5, 0.0, 1.0); // small leaves must not get thinner far away
     if (edge < 0.05) discard;
+    #ifdef IS_OPENING
+    gl_FragColor = vec4(vec3(vOpens * 0.5), 1.0);
+    #else
     gl_FragColor = vec4(develop(leaf.rgb * vColour, true, uPink), edge);
+    #endif
   }`;
 
 function createLeaves({ info, read, maple }: GardenFiles, shared: Shared, name: "tree" | "fallen", share: number, fill = 0) {

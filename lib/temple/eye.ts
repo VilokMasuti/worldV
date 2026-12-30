@@ -8,7 +8,7 @@ import { fsMaterial, NOISE, V } from "./vendor/arrow-post.js";
 const TILAK = [[0.478, 1.0, 0.478, 0.63], [0.563, 1.0, 0.566, 0.63], [0.48, 0.6, 0.518, 0.505], [0.56, 0.6, 0.518, 0.505], [0.517, 0.98, 0.52, 0.56], [0.52, 0.455, 0.52, 0.395]].map((line) => new THREE.Vector4(...line));
 
 // Which light gives this colour on the screen, after the film look of the last pass
-const ON_SCREEN = /* glsl */ `vec3 onScreen(vec3 c) { vec3 y = pow((c + 0.055) / 1.055, vec3(2.2)), a = 2.51 - 2.43 * y, b = 0.03 - 0.59 * y; return (sqrt(b * b + 0.56 * a * y) - b) / (2.2 * a); }`;
+export const ON_SCREEN = /* glsl */ `vec3 onScreen(vec3 c) { vec3 y = pow((c + 0.055) / 1.055, vec3(2.2)), a = 2.51 - 2.43 * y, b = 0.03 - 0.59 * y; return (sqrt(b * b + 0.56 * a * y) - b) / (2.2 * a); }`;
 
 function drawLines() {
   const numbers = new Float32Array(256 * 4);
