@@ -1,6 +1,6 @@
 // The temple wall for phones. It is the same well with the same carved stones as in temple.ts, but much cheaper: temple.ts walks up to 150 steps
 // along every look until it meets the carving. Here we calculate where the look meets the smooth wall, and move that point a little by the
-// height of the carving. The stains of the stone are painted once into a small picture, and not calculated again for every pixel.
+// height of the carving. Along that short way we go in even steps over the picture of the stones. The stains of the stone are painted once into a small picture, and not calculated again for every pixel.
 import * as THREE from "three";
 import { LARGE_ROW, SUN, WELL } from "../niches";
 import { STONE } from "../sizes";
@@ -23,7 +23,7 @@ const WALL = /* glsl */ `
   in vec2 vUv; out vec4 o;
   uniform highp sampler2DArray uStones, uGolden; uniform sampler2D uStains;
   uniform vec3 uEye, uWell, uPort; uniform vec2 uTan, uTwin, uSwing; uniform vec4 uSpins;
-  uniform float uShift, uPixel, uInto, uGrow, uGild;
+  uniform float uShift, uPixel, uInto, uGrow, uGild, uTime, uDusk, uHush, uFirst, uEmpty[10], uJump, uBlaze; uniform vec4 uTen[10]; // the last ones are for his ten, as in temple.ts
   const float PI = 3.14159265, TOP = ${WELL.top.toFixed(1)};
   const vec3 FIRE = vec3(1.0, 0.50, 0.165), SUN = vec3(0.0, ${SUN.y}, ${SUN.z});
 
@@ -35,14 +35,16 @@ const WALL = /* glsl */ `
   float chance(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   float part(float y) { return max(1.0 - y / TOP, 0.004); }
   float climb(float y) { return -length(vec2(TOP, R)) * log(part(y)); }
-  float tone; vec3 place_; // how dark this stone is, and where on which stone we are
+  float tone, empty_; vec3 place_; // how dark this stone is, how far its niche is empty, and where on which stone we are
+  const float GROUP = LOW * 2.0 + REST + TALL, LEAN = GROUP / (2.0 * PI * R), CLIMB = sqrt(TOP * TOP + R * R);
 
-  // Red: how far the carving stands out, green and blue: its slopes, alpha: how open it is
-  vec4 carving(vec3 q, float seen) {
-    const float GROUP = LOW * 2.0 + REST + TALL, LEAN = GROUP / (2.0 * PI * R);
-    float size = part(q.y), angle = atan(q.x, -q.z), height = climb(q.y), up = height + uWell.z + LEAN * R * angle;
+  // Where a point is on the wall: the angle round it, how far it has climbed, and how far it stands before the wall, compared with the size of the stones there
+  vec3 spotOf(vec3 q) { float size = part(q.y); return vec3(atan(q.x, -q.z), climb(q.y), R - length(q.xz) / size); }
+  // Red: how far the carving stands out, green and blue: its slopes, alpha: how open it is. seen: how much of a stone one pixel covers
+  vec4 carving(vec2 spot, float seen) {
+    float angle = spot.x, height = spot.y, up = height + uWell.z + LEAN * R * angle; empty_ = 0.0;
     float group = floor(up / GROUP), y = up - group * GROUP, kind = 0.0, high = LOW, many = SMALL;
-    seen /= size; angle -= LEAN * height / R;
+    angle -= LEAN * height / R;
     vec4 cut;
     if (y > LOW && y <= LOW + REST) { // a course of plain blocks
       float wide = 2.0 * PI * R / LARGE; tone = 0.62;
@@ -59,9 +61,11 @@ const WALL = /* glsl */ `
       float turned = many == SMALL && chance(own) < 0.5 ? -1.0 : 1.0;
       tone = mix(1.0, mix(0.62, 1.18, chance(own + vec2(7.0, 5.0))), smoothstep(0.09, 0.16, 0.5 - abs(x - 0.5)));
       place_ = vec3(0.5 + (x - 0.5) * turned, y / high, layer);
-      cut = vec4(1.0, turned, 1.0, 1.0) * textureLod(uStones, place_, max(log2(seen * float(textureSize(uStones, 0).x) / wide), 0.0)) * (many == LARGE ? vec4(wide * 0.62, 0.72, 0.72, 1.0) : vec4(wide, 1.0, 1.0, 1.0));
+      float slot = (number - uFirst) * 0.5;
+      if (uHush > 0.0 && many == LARGE && slot > -0.25 && slot < 9.75 && fract(slot + 0.1) < 0.3) empty_ = uEmpty[int(slot + 0.25)] * (1.0 - smoothstep(0.65, 1.0, pow(abs(x - 0.5) / 0.37, 3.0) + pow(abs(y / high - 0.55) / 0.38, 3.0)));
+      cut = vec4(1.0, turned, 1.0, 1.0) * textureLod(uStones, place_, max(log2(seen * float(textureSize(uStones, 0).x) / wide), 0.0) + 5.0 * empty_) * (many == LARGE ? vec4(wide * 0.62, 0.72, 0.72, 1.0) : vec4(wide, 1.0, 1.0, 1.0));
     }
-    return vec4(cut.x * size, cut.y + LEAN * cut.z, cut.z - LEAN * cut.y, cut.w);
+    return vec4(cut.x, cut.y + LEAN * cut.z, cut.z - LEAN * cut.y, cut.w);
   }
 
   // Light on a rough surface: the soft part and the shine (GGX), as in temple.ts
@@ -75,7 +79,7 @@ const WALL = /* glsl */ `
   void main() {
     // Through the pupils of his great eyes we see all of it, small, and the same in both
     vec2 see = (vUv - (abs(vUv.x - uTwin.x) < abs(vUv.x - uPort.x) ? uTwin : uPort.xy)) / uPort.z + 0.5;
-    if (abs(see.x - 0.5) > max(0.8, 0.64 * uTan.y / uTan.x) || abs(see.y - 0.5) > 0.8) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
+    if (uDusk <= 0.0 && (abs(see.x - 0.5) > max(0.8, 0.64 * uTan.y / uTan.x) || abs(see.y - 0.5) > 0.8)) { o = vec4(0.0, 0.0, 0.0, 1.0); return; }
     vec3 dir = vec3((see * 2.0 - 1.0) * uTan + vec2(0.0, uShift), -1.0), ray = toWell(uEye + normalize(dir)), c = vec3(uEye.x, 0.0, uWell.y);
     vec2 aside = uEye.xy + dir.xy * (uEye.z - SUN.z) - SUN.xy;
     vec3 beyond = FIRE * vec3(1.0, 0.92, 0.80) * uGrow * 0.30 * (exp(-length(aside) * 2.6) + 0.04); // far up everything is only light
@@ -87,57 +91,77 @@ const WALL = /* glsl */ `
     if (part(ray.y * hit.y) < 0.02) { o = vec4(beyond, 1.0); return; }
     float seen = uPixel * hit.y / length(dir) / sqrt(clamp(flat_ + slope.y * slope.y, 0.05, 1.0)); // how much of the wall one pixel covers
 
-    // A few large steps from the front to the back, then the exact place between the last two
-    float t = hit.x, before = hit.x, over = 1.0, overBefore = 1.0, step_ = (hit.y - hit.x) / float(STEPS_);
-    for (int i = 0; i <= STEPS_; i++) {
-      vec3 at = c + ray * t; over = R * part(at.y) - length(at.xz) - carving(at, seen).r;
-      if (over <= 0.0) break;
-      before = t; overBefore = over; t += step_;
+    // Even steps from the front to the smooth wall, then the exact place between the last two
+    vec3 first = spotOf(c + ray * hit.x), last = spotOf(c + ray * hit.y); last.x += 2.0 * PI * floor((first.x - last.x) / (2.0 * PI) + 0.5);
+    float fine = seen / part((c + ray * hit.y).y), share = 1.0, before = 1.0;
+    for (int i = 1; i <= STEPS_; i++) {
+      float to = float(i) / float(STEPS_); vec3 spot = mix(first, last, to); float over = spot.z - carving(spot.xy, fine).r;
+      if (over <= 0.0) { share = to - (1.0 / float(STEPS_)) * over / min(over - before, -1e-4); break; }
+      before = over;
     }
-    if (over < 0.0 && t > before) t = mix(before, t, overBefore / (overBefore - over));
-    t = min(t, hit.y);
-
+    float t = mix(hit.x, hit.y, clamp(share, 0.0, 1.0)); vec3 at_ = mix(first, last, clamp(share, 0.0, 1.0));
     vec3 q = c + ray * t, round_ = vec3(normalize(q.xz), 0.0).xzy, inward = normalize(-round_ - vec3(0.0, slope.y, 0.0)), upward = normalize(vec3(0.0, 1.0, 0.0) - round_ * slope.y), v = -ray;
-    vec4 cut = carving(q, seen); float age = tone, open = cut.a, small = part(q.y);
-    float gild = textureLod(uGolden, place_, max(log2(seen * 512.0 / (2.0 * PI * R / LARGE)), 0.0)).r;
+    vec4 cut = carving(at_.xy, fine); float age = tone, open = cut.a, small = part(q.y), emptied = empty_; vec3 where_ = place_;
+    float gild = textureLod(uGolden, where_, max(log2(fine * 512.0 / (2.0 * PI * R / LARGE)), 0.0)).r;
     vec3 east = cross(vec3(0.0, 1.0, 0.0), -round_), n = normalize(inward - (east * cut.y + upward * cut.z));
     vec3 into = vec3(uSwing.x, uInto, uSwing.y), sun = toWell(SUN) + c + into, l = sun - q; float away = length(l); l /= away;
 
     // The shadow of the carving: a few looks from here towards the light
-    float shade = 1.0;
+    float shade = 1.0; vec3 goes = vec3((l.z * q.x - l.x * q.z) / dot(q.xz, q.xz), CLIMB * l.y / (TOP * small), -(l.y * R / TOP + dot(l.xz, round_.xz)) / small);
     for (int i = 0; i < SHADOWS_; i++) {
-      float k = small * 0.05 * exp2(float(i) * 1.3); vec3 s = q + l * k; float size = part(s.y);
-      float free = R * size - length(s.xz) - carving(s, seen).r;
-      shade = min(shade, clamp(0.6 + free / (0.012 * size + 0.12 * k), 0.0, 1.0));
+      float k = small * 0.05 * exp2(float(i) * 1.8); vec3 spot = at_ + goes * k;
+      shade = min(shade, clamp(0.6 + (spot.z - carving(spot.xy, fine).r) / (0.012 + 0.12 * k / small), 0.0, 1.0));
     }
 
     // The stone: grey with warm veins of rust, stained by water. It runs there and back again, so no seam is left in the wall
-    vec2 paint = vec2(abs(mod(atan(q.x, -q.z) + 0.5 * PI, 2.0 * PI) - PI) * R, climb(q.y) + uWell.z) + (R - length(q.xz) / small) * vec2(1.7, 1.3) + 40.0;
+    vec2 paint = vec2(abs(mod(atan(q.x, -q.z) + 0.5 * PI, 2.0 * PI) - PI) * R, at_.y + uWell.z) + at_.z * vec2(1.7, 1.3) + 40.0;
     vec4 wide = texture(uStains, paint * 0.0875) * 2.0 - 1.0; float grain = texture(uStains, paint * 0.53).g * 2.0 - 1.0, water = texture(uStains, paint * vec2(0.40, 0.035)).a * 2.0 - 1.0;
     vec3 colour = mix(vec3(0.27, 0.27, 0.26), vec3(0.43, 0.29, 0.20), smoothstep(-0.35, 0.35, wide.b)) * (1.0 + 0.5 * wide.r + 0.14 * grain) * age * mix(1.0, open, 0.6);
     colour *= 1.0 - 0.45 * smoothstep(0.05, 0.55, water);
     float rough = clamp(0.9 - 0.05 * open - 0.08 * wide.r + 0.08 * grain, 0.4, 1.0);
     // Where the light is strong, the avatars are gold
-    gild *= 1.0 - smoothstep(0.0, 1.0, (away - uGild) / 5.0 + 0.55 * wide.r + 0.20 * grain);
+    gild *= 1.0 - smoothstep(0.0, 1.0, (away - uGild) / 5.0 + 0.55 * wide.r + 0.20 * grain); gild *= 1.0 - uDusk;
+    // When all ten are joined, golden light jumps from ring to ring towards us
+    float caught = 0.0, fire = 0.0;
+    if (uBlaze > 0.0) {
+      const float RINGS = 11.0; float y = mod(at_.y + uWell.z + LEAN * R * at_.x, GROUP), ring = RINGS - at_.y / GROUP, step_ = uJump * (RINGS + 2.0);
+      float front = floor(step_) + smoothstep(0.0, 0.55, fract(step_)) - 0.25 * (0.5 + 0.5 * sin(at_.x * 3.0 + floor(step_) * 2.1));
+      caught = smoothstep(0.0, 0.35, front - ring) * uBlaze;
+      float seam = min(min(y, GROUP - y), min(abs(y - LOW), min(abs(y - LOW - REST), abs(y - 2.0 * LOW - REST)))), line_ = max(0.030, fine * 0.8);
+      float flame = 0.7 + 0.5 * (texture(uStains, vec2(at_.x * 14.0 / 8.0, at_.y * 0.25 - uTime * 0.2)).r * 2.0 - 1.0);
+      fire = caught * flame * (exp(-seam * seam / (line_ * line_)) * 2.6 + exp(-seam * 7.0) * 0.32 + 3.0 * exp(-max(front - ring, 0.0) * 5.0) * exp(-seam * 5.0));
+      gild = max(gild, 0.92 * caught * textureLod(uGolden, where_, 2.0).r);
+    }
+    gild *= 1.0 - emptied; // his golden statue stands there now
     colour = mix(colour, vec3(0.52, 0.27, 0.075) * (0.7 + 0.3 * age), gild); rough = mix(rough, 0.46 + 0.10 * wide.r, gild);
     vec3 mirror = mix(vec3(0.030), vec3(1.0, 0.62, 0.24) * mix(0.20, 0.62, open), gild);
 
     float far2 = away * away;
     vec3 light = 8.0 * lit(n, v, l, colour, mirror, rough) / (far2 * 0.038 + far2 * far2 * 0.0028 + 1.3);
-    light *= mix(FIRE * vec3(1.0, 1.12, 1.55), vec3(0.62, 0.55, 0.47), 0.8 * smoothstep(uGild, uGild + 7.0, away)) * 6.6 * uGrow * shade * open * (1.0 - 0.40 * gild);
+    light *= mix(FIRE * vec3(1.0, 1.12, 1.55), vec3(0.62, 0.55, 0.47), 0.8 * smoothstep(uGild, uGild + 7.0, away)) * 6.6 * uGrow * shade * open * (1.0 - 0.40 * gild) * mix(1.0, 0.17 + 0.17 * (1.0 - smoothstep(0.15, 0.60, small)), uDusk);
     light *= mix(1.0, smoothstep(0.12, 0.72, dot(v, inward)), 0.88); // stones that we see only from their edge stay in the dark
     // What comes back from all the lit stones, and a breath of cold light so that the dark ones are not lost
-    light += colour * open * open * (FIRE * vec3(1.0, 0.75, 0.55) * 0.03 / (1.0 + 0.10 * far2) + vec3(0.75, 0.90, 1.0) * 0.034 * (0.45 + 0.55 * max(dot(n, normalize(vec3(-0.5, 0.75, 0.6))), 0.0)));
+    light += colour * open * open * (FIRE * vec3(1.0, 0.75, 0.55) * 0.03 / (1.0 + 0.10 * far2) + mix(vec3(0.75, 0.90, 1.0), vec3(1.0, 0.74, 0.48), uDusk) * 0.034 * (1.0 + 2.3 * uDusk) * (0.45 + 0.55 * max(dot(n, normalize(vec3(-0.5, 0.75, 0.6))), 0.0)));
+    if (uHush > 0.0) {
+      light *= (1.0 - uHush) * (1.0 - 0.88 * emptied); fire *= 1.0 - 0.80 * uHush; caught *= 1.0 - 0.80 * uHush;
+      // Where a stream begins the avatar wakes up, and light runs over his carving
+      for (int i = 0; i < 10; i++) {
+        vec3 to = uTen[i].xyz - q; float near2 = dot(to, to), size = small * small; if (uTen[i].w < 0.01 || near2 > 5.0 * size) continue;
+        light += uTen[i].w * exp(-near2 / size * 1.3) * (lit(n, v, normalize(to + inward * 0.9 * small), mix(colour, vec3(0.75, 0.40, 0.12), 0.7), vec3(1.0, 0.62, 0.24) * 0.5, 0.42) * 2.6 * vec3(1.0, 0.80, 0.52) + vec3(1.0, 0.42, 0.10) * 0.05) * mix(0.5, 1.0, open) * (1.0 - 0.80 * emptied);
+      }
+    }
+    light += FIRE * fire * mix(0.45, 1.0, open) * vec3(1.0, 0.80, 0.55) + colour * FIRE * vec3(1.0, 0.70, 0.40) * caught * open * 0.34;
     light = mix(light * exp(-0.004 * t), beyond, 0.7 * (1.0 - smoothstep(0.10, 0.75, small))); // the smallest rings are lost in the light
     o = vec4(min(light, vec3(40.0)), 1.0);
   }`;
 
-const STEPS = 8, SHADOWS = 3; // looks at the carving for one pixel: to find it, and towards the light
+const STEPS = 6, SHADOWS = 2; // looks at the carving for one pixel: to find it, and towards the light
 
 export function createWall({ stones, golden, stains }: Record<"stones" | "golden" | "stains", THREE.Texture>) {
   return fsMaterial(WALL.replaceAll("STEPS_", String(STEPS)).replaceAll("SHADOWS_", String(SHADOWS)), {
     uStones: V(stones), uGolden: V(golden), uStains: V(stains), uEye: V(new THREE.Vector3()), uTan: V(new THREE.Vector2()), uShift: V(0),
     uWell: V(new THREE.Vector3()), uSpins: V(new THREE.Vector4()), uSwing: V(new THREE.Vector2()), uInto: V(9.5), uGild: V(7), uGrow: V(1), uPixel: V(0.001),
-    uPort: V(new THREE.Vector3(0.5, 0.5, 1)), uTwin: V(new THREE.Vector2(-9, 0)),
+    uPort: V(new THREE.Vector3(0.5, 0.5, 1)), uTwin: V(new THREE.Vector2(-9, 0)), uTime: V(0),
+    uDusk: V(0), uHush: V(0), uFirst: V(0), uEmpty: V(new Array(10).fill(0)), uTen: V(Array.from({ length: 10 }, () => new THREE.Vector4())), uJump: V(0), uBlaze: V(0),
   });
 }
