@@ -150,7 +150,7 @@ export function TempleFilm() {
       if (wayRef.current === "lite") {
         const { createLite } = await import("@/lib/temple/lite/createLite");
         if (signal.aborted) return;
-        const made = await createLite(canvas, area, { signal, position: () => scroll?.position() ?? 0, onPlace, onTooSlow: () => { console.error("This phone is too slow for the live film."); goOn("recorded"); } });
+        const made = await createLite(canvas, area, { signal, position: () => scroll?.position() ?? 0, onPlace, onTooSlow: (where) => { console.error(`This phone is too slow for the live film: ${where}`); goOn("recorded"); } });
         if (signal.aborted) return made.dispose();
         film = made;
         return begin(made);

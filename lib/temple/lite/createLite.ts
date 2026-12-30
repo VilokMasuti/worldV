@@ -2,10 +2,9 @@
 // The laptop has its own film in createFilm.ts and never loads this one. TempleFilm.tsx decides who gets which.
 // The picture has two parts. What we look at gets nearly every pixel of the screen, and only the wall behind it gets fewer when the phone is slow.
 import * as THREE from "three";
-import { createEye } from "../eye";
+import { createEye, ON_SCREEN } from "../eye";
 import { FACE } from "../faceLines";
 import { faceAt, heardAt, LONG, momentAt, openingAt, WHITE, type Moment } from "../film";
-import type { Garden } from "../garden/garden";
 import { placeGarden } from "../garden/place";
 import { avatarAt, backOf, FIGURES, settleTen, standsHome, SUN, tenOn, toScreen } from "../niches";
 import { fetchFile, NAMES, toGold, toHeights, toTexture, unpack } from "../pictures";
@@ -17,6 +16,7 @@ import { fsMaterial, NOISE, pass, Post, V } from "../vendor/arrow-post.js";
 import { createTurns, poseOf, smooth } from "../turns";
 import { HUB, ropeOf } from "../web";
 import { createWires } from "../wires";
+import type { LiteGarden } from "./garden";
 import { createHim } from "./him";
 import { createSharpness, LEAST_SHARP, MOST_SHARP } from "./sharpness";
 import { createWall, FOUND_PART, paintStains } from "./wall";
@@ -38,11 +38,12 @@ const CLEAR = 0.4; // his face is taken from a slightly larger copy of the pictu
 
 // The film look: the same colours as the last pass of the laptop, in one cheap step. The fine noise keeps the dark free of stripes
 const LOOK = /* glsl */ `
-  ${NOISE} in vec2 vUv; out vec4 o; uniform sampler2D uT, uGlow; uniform float uAspect, uDark, uFrame;
+  ${NOISE} in vec2 vUv; out vec4 o; uniform sampler2D uT, uGlow; uniform float uAspect, uDark, uFrame, uIsPage;
+  ${ON_SCREEN} vec3 look(vec2 at) { vec3 c = texture(uT, at).rgb; return uIsPage > 0.5 ? onScreen(c) : c; } // the finished white page comes here directly
   vec3 squeeze(vec3 c) { return c / (1.0 + c); }
   void main() {
-    vec3 seen = texture(uT, vUv).rgb; vec2 px = 1.0 / vec2(textureSize(uT, 0));
-    vec3 a = squeeze(texture(uT, vUv + vec2(px.x, 0.0)).rgb), b = squeeze(texture(uT, vUv - vec2(px.x, 0.0)).rgb), c = squeeze(texture(uT, vUv + vec2(0.0, px.y)).rgb), d = squeeze(texture(uT, vUv - vec2(0.0, px.y)).rgb);
+    vec3 seen = look(vUv); vec2 px = 1.0 / vec2(textureSize(uT, 0));
+    vec3 a = squeeze(look(vUv + vec2(px.x, 0.0))), b = squeeze(look(vUv - vec2(px.x, 0.0))), c = squeeze(look(vUv + vec2(0.0, px.y))), d = squeeze(look(vUv - vec2(0.0, px.y)));
     vec3 now = squeeze(seen), low = min(now, min(min(a, b), min(c, d))), high = max(now, max(max(a, b), max(c, d)));
     now = clamp(now + (now - (a + b + c + d) * 0.25) * 0.45, low * 0.8, min(high * 1.15, vec3(0.97))); seen = now / (1.0 - now);
     vec3 glow = texture(uGlow, vUv).rgb; seen += glow * (vec3(0.050, 0.060, 0.067) + vec3(0.095, 0.020, 0.004) * 0.5) * uDark;
@@ -54,7 +55,7 @@ const LOOK = /* glsl */ `
     o = vec4(seen + (h1(ivec3(gl_FragCoord.xy, int(uFrame))) - 0.5) / 110.0 * step(0.004, seen.g), 1.0);
   }`;
 
-export type Options = { signal: AbortSignal; position: () => number; onPlace: (place: number) => void; onTooSlow: () => void };
+export type Options = { signal: AbortSignal; position: () => number; onPlace: (place: number) => void; onTooSlow: (where: string) => void };
 export type Lite = Awaited<ReturnType<typeof createLite>>;
 
 async function loadPictures() {
@@ -82,14 +83,14 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   const stains = paintStains(renderer), wall = createWall({ stones: await prepareStones(renderer, pictures.walls, true, true), golden: toGold(pictures.gold), stains });
   const face = { open: toTexture(pictures.open), closed: toTexture(pictures.closed), relief: toTexture(pictures.relief) }, eye = createEye(face);
   const page = new THREE.DataTexture(new Uint8Array([248, 246, 241, 255]), 1, 1); page.needsUpdate = true; // the white page, until the garden is there
-  let garden: Garden | undefined;
+  let garden: LiteGarden | undefined;
   eye.uniforms.uPage.value = page;
   eye.uniforms.uFocus.value = -CLEAR;
   const own = { body: toTexture(pictures.body), shape: toTexture(pictures.shape), chakra: toTexture(pictures.chakra), deep: toHeights(pictures.deep, gl.getExtension("OES_texture_float_linear") !== null) };
   const him = createHim({ ...own, stains, wall: null }), wires = createWires(own.body, true), statues = createStatues(wires.shared, true), turns = createTurns();
   wires.scene.add(statues.mesh);
   let wallPicture: THREE.WebGLRenderTarget | undefined, found: THREE.WebGLRenderTarget | undefined; // the wall, and the small picture with its depth and shadows
-  const glow = new Post(), look = fsMaterial(LOOK, { uT: V(null), uGlow: V(null), uAspect: V(1), uDark: V(1), uFrame: V(0) });
+  const glow = new Post(), look = fsMaterial(LOOK, { uT: V(null), uGlow: V(null), uAspect: V(1), uDark: V(1), uFrame: V(0), uIsPage: V(0) });
 
   const state = { position: 0, place: 0, time: 0, turn: 0, drift: 0, risen: 0, view: { value: 0, speed: 0 }, kick: 0, frame: 0 }, size = { wide: 0, high: 0 }, hand = { x: 0, y: 0, at: -9999 }; // the hand in screen heights, from the lower left corner
   const most = Math.min(devicePixelRatio, MOST_SHARP);
@@ -111,7 +112,9 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     eye.uniforms.uSize.value.set(size.wide / size.high, high);
     look.uniforms.uAspect.value = size.wide / size.high;
     view = size.wide / size.high < 0.8 ? LOOKS.phone : LOOKS.wide;
+    const isTurned = garden?.isPlanted() && garden.isTurned(size.wide / size.high);
     garden?.resize(size.wide / size.high, wide, high);
+    if (isTurned) garden?.steps(renderer).forEach((step) => step()); // the trees stand in other places now
   }
 
   // His great eye: the iris grows from its place in the face until it is larger than the screen. At the end (back) his face goes to its place on the wall. Gives back where the temple is seen through it
@@ -194,6 +197,7 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     e.uLids.value = Math.max(now.lids, now.day > 0 ? 0 : 0.24 * THREE.MathUtils.smoothstep(time, 1.2, 3.4) * THREE.MathUtils.smoothstep(lit, 0.75, 1)); // he sleeps until his tilak burns, then he begins to wake up
     if (now.day > 0) garden?.draw(renderer, now, time);
     e.uPage.value = garden?.page.texture ?? page;
+    if (now.day >= 1) return finish(now, garden?.page.texture ?? page); // his eye and the glow are gone, only the page is left
     if (now.lids >= 0.01) {
       moveTemple(now, port, aspect);
       const isJoined = turns.isThere(), ropes = isJoined ? placeTen() : [];
@@ -204,8 +208,11 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
       if (isJoined) wires.draw(renderer, glow.hdr!, lookNow(), ropes, turns.ten, { time, heat: Math.min(1, state.kick * 0.3) + 1.5 * now.taken });
     } else { renderer.setRenderTarget(glow.hdr!); renderer.clear(); }
     if (now.dive < 1) pass(renderer, eye, glow.hdr!);
-    if (now.day < 1) glow.bloom(renderer); // nothing glows on the white wall
-    look.uniforms.uT.value = glow.hdr!.texture; look.uniforms.uGlow.value = glow.mips[0].texture;
+    glow.bloom(renderer);
+    finish(now);
+  }
+  function finish(now: Moment, whole?: THREE.Texture) {
+    look.uniforms.uT.value = whole ?? glow.hdr!.texture; look.uniforms.uIsPage.value = Number(Boolean(whole)); look.uniforms.uGlow.value = glow.mips[0].texture;
     look.uniforms.uDark.value = 1 - now.day; look.uniforms.uFrame.value = state.frame++ % 64;
     pass(renderer, look, null);
   }
@@ -229,7 +236,7 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     draw();
     onPlace(heardAt(state.place, turns.isJoined()));
     const next = watch(passed);
-    if (next === 0) return onTooSlow();
+    if (next === 0) return onTooSlow(`at ${Math.round(state.place * LONG)}, ${Math.round(passed)} ms, ${canvas.dataset.costs ?? ""}`);
     if (next !== ratio) { ratio = next; resize(); draw(); }
   }
   function wake() {
@@ -304,30 +311,33 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   function startHere() { goTo(position()); const { wires: comes, taken, view } = momentAt(state.place); turns.set(comes, taken); state.view.value = view; }
   // The pictures of the ten come after the film has begun, one by one, in moments without a scroll. But nobody waits for ever
   let scrolled = 0;
-  const rests = async () => { for (let i = 0; i < 12 && performance.now() - scrolled < 250; i++) await new Promise((done) => setTimeout(done, 100)); };
+  const rests = async (most = 12) => { for (let i = 0; i < most && performance.now() - scrolled < 250; i++) await new Promise((done) => setTimeout(done, 100)); };
   addEventListener("scroll", () => { scrolled = performance.now(); }, { signal, passive: true });
-  // The trees are far away and the largest file, so they come last. Until then the end is a white page
-  async function plantGarden() {
-    const [{ createGarden }, { loadGarden }] = await Promise.all([import("../garden/garden"), import("../garden/shared")]), files = await loadGarden(true);
+  // The largest file. It is fetched at once, but unpacked only after the ten. A quick visitor sees his face on the wall first, and then the trees
+  const fetchGarden = async () => { const [{ createLiteGarden }, { loadGarden }] = await Promise.all([import("./garden"), import("../garden/shared")]); return { createLiteGarden, files: await loadGarden(true) }; };
+  async function plantGarden(coming: ReturnType<typeof fetchGarden>) {
+    const { createLiteGarden, files } = await coming;
     if (signal.aborted) return;
-    const made = createGarden(files, true, eye.uniforms.uPlace), fit = () => made.resize(size.wide / size.high, canvas.width, canvas.height);
-    waiting.clear(); waiting.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), made.material));
+    const made = createLiteGarden(files, eye.uniforms.uPlace), fit = () => made.resize(size.wide / size.high, canvas.width, canvas.height);
+    waiting.clear(); for (const material of made.materials) waiting.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
     await Promise.all([renderer.compileAsync(waiting, new THREE.Camera()), ...made.scenes.map(([what, camera]) => renderer.compileAsync(what, camera))]);
-    if (signal.aborted) return;
+    // Each thing gets a moment of its own in which nobody scrolls
+    const inTurn = async (steps: (() => void)[]) => { for (const step of steps) { await rests(3); if (signal.aborted) return; step(); await new Promise((done) => setTimeout(done, 40)); } };
     fit();
-    // The first time costs the most, so each thing gets a moment of its own in which nobody scrolls
-    const steps = [...[files.maple, files.trunk, files.twig, files.bark, files.barkDepth, files.skin, files.form].map((picture) => () => renderer.initTexture(picture)), () => made.draw(renderer, momentAt(WHITE), 0), () => made.draw(renderer, momentAt(1), 0)];
-    for (const step of steps) { await rests(); if (signal.aborted) return; step(); await new Promise((done) => setTimeout(done, 40)); }
-    fit(); // the phone may have been turned meanwhile
+    await inTurn([files.skin, files.form].map((picture) => () => renderer.initTexture(picture)));
+    if (signal.aborted) return;
     garden = made;
-    if (isWatched) timeParts({ page: () => made.draw(renderer, momentAt(WHITE), 0), trees: () => made.draw(renderer, momentAt(1), 0) });
+    await inTurn([files.maple, files.trunk, files.twig, files.bark, files.barkDepth].map((picture) => () => renderer.initTexture(picture)));
+    let drawnFor = 0;
+    while (drawnFor !== size.wide / size.high && !signal.aborted) { drawnFor = size.wide / size.high; fit(); await inTurn(made.steps(renderer)); } // again when the phone was turned meanwhile
   }
   const watcher = new ResizeObserver(() => { if (canvas.clientWidth !== size.wide || canvas.clientHeight !== size.high) { resize(); draw(); wake(); } });
   return {
     state, draw, wake, wires,
     start() {
       startHere(); draw(); onPlace(state.place); watcher.observe(canvas); wake();
-      statues.load(renderer, signal, rests).catch((error) => console.error("The ten could not be loaded.", error)).then(plantGarden).catch((error) => console.error("The trees could not be drawn.", error));
+      const coming = fetchGarden(); coming.catch(() => {}); // a missing file is reported by plantGarden
+      statues.load(renderer, signal, rests).catch((error) => console.error("The ten could not be loaded.", error)).then(() => plantGarden(coming)).catch((error) => console.error("The trees could not be drawn.", error));
     },
     dispose() { cancelAnimationFrame(request); watcher.disconnect(); renderer.dispose(); renderer.forceContextLoss(); }, // gives everything on the graphics card back at once
   };

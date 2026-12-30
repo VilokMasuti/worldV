@@ -5,7 +5,7 @@ export const LEAST_SHARP = 1.4;
 const WATCHED = 30; // pictures for one decision
 const TOO_SLOW = 18.5; // milliseconds for one picture. 60 pictures in a second need 16.7
 const FAST = 13; // only a screen with 90 or 120 pictures in a second gets here, and then there is time left
-const HOPELESS = 45, MOST_HOPELESS = 4; // so slow, so often, with the fewest pixels: the recording is better
+const HOPELESS = 90, MOST_HOPELESS = 6; // so slow, so often, with the fewest pixels: the recording is better
 const CALM = 6, MOST_RAISES = 4; // so many fast decisions before we draw more. Every new size costs a small stop
 
 export function createSharpness(start: number, most = start) {

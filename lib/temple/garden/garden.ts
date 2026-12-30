@@ -11,13 +11,12 @@ import { createWall } from "./wall";
 
 const SLIDE = new THREE.Vector2(0.95, 0.55); // metres that a shadow moves on the ground for every metre of height
 const SHEET = { x: TREE.x - 6, z: TREE.z - 5, wide: 22, deep: 19 }; // the part of the ground that the shadow can reach
-const TURN = 0.5; // radians. The pink tree is a mirror picture and turned, so the two are not twins
-const MIRROR = new THREE.Matrix4().makeScale(-1, 1, 1);
-const SMOOTH = 4; // points that are drawn for one pixel, so the edges of the leaves are soft
+export const TURN = 0.5; // radians. The pink tree is a mirror picture and turned, so the two are not twins
+export const MIRROR = new THREE.Matrix4().makeScale(-1, 1, 1);
 const STIFF = 40, SLOWS = 6; // the leaves below a hand: a spring that swings back once or twice
 
 // The shadow of a crown on the ground, drawn from the same moving leaves: low parts in red, the middle in green, the top in blue
-function createSheet(casters: THREE.Mesh[], isSmall: boolean) {
+export function createSheet(casters: THREE.Mesh[], isSmall: boolean) {
   const target = new THREE.WebGLRenderTarget(isSmall ? 768 : 1280, isSmall ? 663 : 1105, { generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, depthBuffer: false }), scene = new THREE.Scene();
   for (const { geometry, material } of casters) {
     const seen = material as THREE.ShaderMaterial, isLeaf = Boolean(seen.uniforms.uMaple);
@@ -37,7 +36,7 @@ function createSheet(casters: THREE.Mesh[], isSmall: boolean) {
 }
 
 // That shadow, laid over the ground like a dark glass. The higher a leaf hangs, the softer its shadow
-function createShade(shadow: THREE.Texture, shown: THREE.IUniform<number>) {
+export function createShade(shadow: THREE.Texture, shown: THREE.IUniform<number>) {
   const shade = new THREE.Mesh(new THREE.PlaneGeometry(SHEET.wide * 2, SHEET.deep * 2).rotateX(-Math.PI / 2).translate(SHEET.x, GROUND + 0.01, SHEET.z), new THREE.ShaderMaterial({
     uniforms: { uShadow: { value: shadow }, uShown: shown },
     vertexShader: `varying vec3 vPlace; void main() { vPlace = position; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.0); }`,
@@ -64,15 +63,12 @@ function createShade(shadow: THREE.Texture, shown: THREE.IUniform<number>) {
 
 // face: where his face is on the screen, the same uniform as in eye.ts
 export function createGarden(files: GardenFiles, isSmall: boolean, face: THREE.IUniform<THREE.Vector4>) {
-  const page = new THREE.WebGLRenderTarget(2, 2, { samples: SMOOTH, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const page = new THREE.WebGLRenderTarget(2, 2, { samples: 4, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const shared = createShared(files), tree = createTree(files, shared, isSmall), leaves = createLeaves(files, shared, isSmall ? 46 : 100, isSmall ? 9 : 14), wall = createWall(files, face, leaves.drops);
   const sheet = createSheet(tree.casters, isSmall), shown = { value: 0 };
   const treeScene = new THREE.Scene().add(tree.group), shadeScene = new THREE.Scene().add(createShade(sheet.target.texture, shown)), leafScene = new THREE.Scene().add(leaves.mesh);
   // The ground is not seen, it only hides the lowest roots
   const groundScene = new THREE.Scene().add(new THREE.Mesh(new THREE.PlaneGeometry(600, 600).rotateX(-Math.PI / 2).translate(0, GROUND, 0), createMaterial(shared, { vertex: `void main() { gl_Position = project(position); }`, fragment: `void main() { gl_FragColor = vec4(1.0); }`, colorWrite: false })));
-  // One triangle over the whole screen. Its shader finds the corners on its own
-  const paper = new THREE.Mesh(new THREE.BufferGeometry().setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3)), wall); paper.frustumCulled = false;
-  const wallScene = new THREE.Scene().add(paper);
   const camera = new THREE.PerspectiveCamera(26, 1, 5, 400), treeCamera = camera.clone(), stand = new THREE.Matrix4(), step = new THREE.Matrix4();
   treeCamera.matrixAutoUpdate = treeCamera.matrixWorldAutoUpdate = false;
   const hand = { x: 0, y: 0, goesX: 0, goesY: 0 }, bend = { x: 0, y: 0, goesX: 0, goesY: 0 };
@@ -114,18 +110,16 @@ export function createGarden(files: GardenFiles, isSmall: boolean, face: THREE.I
     draw(renderer: THREE.WebGLRenderer, now: Moment, time: number) {
       const u = wall.uniforms;
       u.uTime.value = time; u.uWater.value = now.water; u.uGold.value = now.gold; u.uShine.value = now.shine; u.uFalling.value = now.leaves;
-      if (now.trees <= 0) return pass(renderer, wall, page);
-      const isMergedOnce = isSmall; // three.js merges the soft edges after every step, and a phone would copy the whole picture seven times. Here only the last step does it
+      pass(renderer, wall, page);
+      if (now.trees <= 0) return;
       shared.uTime.value = time; shared.uBloom.value = now.bloom; shared.uHand.value.set(hand.x, hand.y); shown.value = now.trees; leaves.uShown.value = now.leaves;
       renderer.setClearAlpha(0); renderer.setRenderTarget(sheet.target); renderer.clear(); renderer.render(sheet.scene, camera); renderer.setClearAlpha(1);
-      renderer.setRenderTarget(page); if (isMergedOnce) page.samples = 0;
-      renderer.render(wallScene, camera); renderer.clearDepth(); renderer.render(groundScene, camera);
+      renderer.setRenderTarget(page); renderer.clearDepth(); renderer.render(groundScene, camera);
       // They come in from the sides while we step back. Each one turns towards the visitor, because its light was measured from the front
       const apart = place.apart + (1 - now.trees) * 11, distance = place.distance * (0.70 + 0.30 * now.trees), turned = Math.atan2(place.apart, place.distance);
       const both = [{ turn: TURN - turned, isPink: true }, { turn: -turned, isPink: false }];
       for (const one of both) drawAt(renderer, shadeScene, apart, distance, one.turn, one.isPink);
       for (const one of both) { shared.uPink.value = Number(one.isPink); shared.uPush.value.set(one.isPink ? -bend.x : bend.x, bend.y); drawAt(renderer, treeScene, apart, distance, one.turn, one.isPink); } // in the mirror a push to the right goes left
-      page.samples = SMOOTH;
       renderer.render(leafScene, camera);
     },
   };
