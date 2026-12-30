@@ -3,7 +3,7 @@
 import { AnimatePresence, domAnimation, LazyMotion, MotionConfig } from "motion/react";
 import * as m from "motion/react-m";
 import { useEffect, useRef, useState } from "react";
-import { OPENING, openingAt, partAt, SONG, speechAt, type Part } from "@/lib/temple/film";
+import { isSilentAt, OPENING, openingAt, partAt, SONG, speechAt, type Part } from "@/lib/temple/film";
 import type { Film } from "@/lib/temple/createFilm";
 import type { Lite } from "@/lib/temple/lite/createLite";
 import type { Recorded } from "@/lib/temple/recorded";
@@ -16,10 +16,10 @@ import { OpeningWords } from "./OpeningWords";
 import styles from "./TempleFilm.module.css";
 
 const DESCRIPTION =
-  "The name Vilok stands in royal golden letters. Its O comes nearer like a gate, and we go through it. Behind it a tilak lights up between two brows, and its light finds the sleeping face of black Krishna. He opens his eyes, and he himself stands in both of them. We go into one. " +
-  "Inside he floats in an endless round temple, a burning chakra behind his head, and the ten avatars carved in its walls turn to gold. The temple goes dark. " +
-  "Then his ten avatars turn to gold in the wall one after the other, from Matsya to Kalki, and from the back of each one a stream of light winds in a spiral to his back. When all ten are joined, golden light runs over every ring of the wall. He says: I am the source of all. From me everything moves. Bhagavad Gita 10.8. " +
-  "The light of the ten goes home into him, and we return through the same eye. He closes his eyes, and it becomes day: his sleeping face is on a white wall. White comes slowly from all sides until his whole face is white. Then the gold of his tilak begins to glow, the only colour on him. A pink and an orange maple open their leaves before it.";
+  "The name Vilok stands in royal golden letters. Its O comes nearer like a gate, and we go through it. Behind it a tilak lights up between two brows, and its light finds the sleeping face of black Krishna. He opens his eyes, and it is dark in them. We go into one. " +
+  "Inside is an endless round temple without light. " +
+  "One lamp begins to burn. His ten avatars, carved in the wall, come through its light one after the other, from Matsya to Kalki, and each turns to gold. The lamp goes out and it is silent. Then fire draws a chakra into the dark, and its light finds Krishna. The chakra circles round him, and its fire runs along the winding wall until all of it is gold. He says: I am the source of all. From me everything moves. Bhagavad Gita 10.8. " +
+  "The gold goes out, and we return through the same eye. He closes his eyes, and it becomes day: his sleeping face is on a white wall. White comes slowly from all sides until his whole face is white. Then the gold of his tilak begins to glow, the only colour on him. A pink and an orange maple open their leaves before it.";
 const STILLS = [1, 2, 3, 4, 5, 6, 7, 8];
 const PATIENCE = 20000; // milliseconds. On a slow line the row of pictures is shown until the film is there
 const MOST_ROUNDS = 3; // a phone without enough memory would lose the canvas again and again
@@ -73,13 +73,13 @@ export function TempleFilm() {
       const saying = sayingRef.current, speech = speechAt(place);
       if (!saying || saying.dataset.speech === speech) return;
       saying.dataset.speech = speech;
-      if (speech === "said" && film && "wires" in film) film.wires.speak(); // the same power runs in the ropes and in the words
     }
 
-    function onPlace(place: number) {
+    // The live films say when it is silent. The recording and the still pictures only know the scroll
+    function onPlace(place: number, isSilent = isSilentAt(place)) {
       speak(place);
       const isInSong = place >= SONG.from && place < SONG.to;
-      sound?.follow(isInSong);
+      sound?.follow(isInSong, isSilent);
       if (isInSong && !hasCalled.current) {
         hasCalled.current = true;
         setIsCalling(!isMuted.current);

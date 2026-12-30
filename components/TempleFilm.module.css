@@ -1,7 +1,7 @@
 /* The way to scroll. The stage stays on the screen until the film is over, then the white page comes. */
 .film {
   position: relative;
-  height: 1900vh; /* 100 for the name, 1700 for the film and 100 for the stage itself, see OPENING in lib/temple/film.ts */
+  height: 2020vh; /* 100 for the name, 1820 for the film and 100 for the stage itself, see OPENING in lib/temple/film.ts */
 }
 /* The largest height of a phone's screen, so its address bar never changes the picture. */
 .stage {

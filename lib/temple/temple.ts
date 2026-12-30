@@ -2,11 +2,12 @@
 // row after row of his ten avatars rises past him until the dark swallows it. The chakra behind him is the only light.
 // Everything is measured in heights of the statue. He and the chakra always look at us, the well leans back around them.
 import * as THREE from "three";
+import { LAMP, ORBIT } from "./darshan";
 import { fsMaterial, NOISE, V } from "./vendor/arrow-post.js";
-import { LARGE_ROW, SUN, WELL } from "./niches";
+import { HIS_DEPTH, LARGE_ROW, SUN, WELL } from "./niches";
 import { STONE } from "./sizes";
 
-export const STATUE = { z: 0.75, wide: 0.6548, deep: 0.079 }; // his picture is 1.183 times as high as he is
+export const STATUE = { z: HIS_DEPTH, wide: 0.6548, deep: 0.079 }; // his picture is 1.183 times as high as he is
 
 const LIGHT = /* glsl */ `
   ${NOISE}
@@ -20,7 +21,7 @@ const LIGHT = /* glsl */ `
   float dither(float n) { return fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * mod(uFrame + n, 64.0), vec2(0.06711056, 0.00583715)))); }
   vec3 lookAt(vec2 at) { return vec3((at * 2.0 - 1.0) * uTan + vec2(-uEye.x / (uEye.z - Z), uShift), -1.0); } // wherever our eye goes, he stays in the middle
   vec2 onBody(vec2 p) { return vec2(p.x / ${STATUE.wide.toFixed(4)} + 0.478, p.y / 1.183 + 0.078); }
-  const vec3 SUN = vec3(0.0, ${SUN.y}, ${SUN.z});
+  ${ORBIT}
   // The ring as a few lights. Each one starts when the fire has come past it
   vec3 ringAt(float way) { float a = -2.4504 - way * 6.2831853 + uTurn; return SUN + vec3(cos(a), sin(a), 0.0) * ${(SUN.radius * 1.08).toFixed(4)} ; }
   float ringOn(float way) { return smoothstep(-0.03, 0.05, uRun - way) * (0.22 + 0.78 * uGrow); }
@@ -47,7 +48,7 @@ const airFrag = /* glsl */ `
       // The ring is behind him, so his shadow falls through the smoke towards us
       for (int k = 0; k < 2; k++) {
         float way = (float(k) + start) * 0.5; vec3 at = ringAt(way), d = at - p; float shown = 1.0;
-        if (z > Z) shown = 1.0 - bodyAt(onBody(mix(p.xy, at.xy, (z - Z) / (z - at.z))), 3.0);
+        if (z > Z && at.z < Z) shown = 1.0 - bodyAt(onBody(mix(p.xy, at.xy, (z - Z) / (z - at.z))), 3.0);
         light += 1.5 * ringOn(way) * shown * max(smoke, 0.08) / (dot(d, d) * 1.6 + 0.10);
       }
       if (z > Z) sum.x += light; else sum.y += light;
@@ -60,7 +61,7 @@ const softFrag = /* glsl */ `
 
 // The rows of stones, for the wall
 const ROWS = /* glsl */ `
-  uniform highp sampler2DArray uStones, uGolden; uniform float uHush; uniform vec3 uWell; uniform float uFirst, uEmpty[10]; // uFirst: the first stone of the ten, uEmpty: in which niches a golden statue stands instead of the carving
+  uniform highp sampler2DArray uStones, uGolden; uniform vec3 uWell; uniform float uOrder; // uOrder: how far the pictures of the large row are moved on, so Matsya is the first in front of the lamp
   uniform vec4 uSpins; uniform float uInto, uTop, uPixel; // uPixel is how large one pixel is at the distance 1
   const float R = ${WELL.radius.toFixed(2)}, SHAPE = ${(STONE.high / STONE.wide).toFixed(4)}, SMALL = ${WELL.small.toFixed(1)}, LARGE = ${WELL.large.toFixed(1)};
   const float LOW = 6.2831853 * R / SMALL * SHAPE, TALL = 6.2831853 * R / LARGE * SHAPE, REST = 6.2831853 * R / LARGE * 0.3125, MOST = 0.14 * 6.2831853 * R / LARGE; // MOST is how far the carving can stand out
@@ -73,7 +74,7 @@ const ROWS = /* glsl */ `
   // and at the sides, where they lie, are the ones with the clearest outline
   const int ORDER[20] = int[20](${LARGE_ROW.join(", ")});
   float spin(float kind) { return kind < 0.25 ? uSpins.x : kind < 0.75 ? uSpins.y : kind < 1.5 ? uSpins.z : uSpins.w; } // every kind of row turns at its own pace
-  float tone, empty_; vec3 place_; // every niche has its own age, some are darker. And where on which stone we are, for the gold
+  float tone; bool isLarge_; vec3 place_; // every niche has its own age, some are darker. And where on which stone we are, for the gold
 
   // The well narrows like the carved dome of a temple, up to one point behind the chakra. Everything is a smaller copy of what
   // came before it, so there is no last stone. "part" is how large the copy is at this height, "climb" how far up the wall that is
@@ -85,9 +86,9 @@ const ROWS = /* glsl */ `
     // A row of small stones, a course of plain blocks, small ones again, then a row of large ones. After one turn round the wall
     // this group meets the next one, so the whole temple is a single row that winds up for ever, like a conch or a galaxy
     const float GROUP = LOW * 2.0 + REST + TALL, LEAN = GROUP / (6.2831853 * R);
-    float angle = atan(q.x, -q.z), height = climb(q.y), up = height + uWell.z + LEAN * R * angle, group = floor(up / GROUP), y = up - group * GROUP, kind = 0.0, high = LOW, many = SMALL;
+    float angle = atan(q.x, -q.z), height = climb(q.y), up = height + uWell.z + LEAN * R * angle, group = floor(up / GROUP), y = up - group * GROUP, kind = 0.0, high = LOW, many = SMALL; isLarge_ = false;
     angle -= LEAN * height / R; // the stones stand straight on the winding row
-    if (y > LOW * 2.0 + REST) { y -= LOW * 2.0 + REST; kind = 2.0; high = TALL; many = LARGE; } else if (y > LOW + REST) { y -= LOW + REST; kind = 1.0; }
+    if (y > LOW * 2.0 + REST) { y -= LOW * 2.0 + REST; kind = 2.0; high = TALL; many = LARGE; isLarge_ = true; } else if (y > LOW + REST) { y -= LOW + REST; kind = 1.0; }
     else if (y > LOW) {
       float w = 6.2831853 * R / LARGE; tone = 0.62; vec2 at = vec2((angle + spin(0.5)) / 6.2831853 * LARGE, ((y - LOW) / REST + 2.0) / 5.0); // the picture holds five courses
       place_ = vec3(at, 10.0); vec4 cut = textureGrad(uStones, vec3(fract(at.x), at.y, 10.0), vec2(seen / w, 0.0), vec2(0.0, seen / w / SHAPE)) * vec4(w * 0.62, 0.8, 0.8, 1.0);
@@ -97,14 +98,12 @@ const ROWS = /* glsl */ `
     float along = (angle + spin(kind)) / 6.2831853 * many + 0.5 * kind + 0.5, place = floor(along), wide = 6.2831853 * R / many, x = along - place, number = place - many * group;
     // Steps of 3 or 7 meet all ten, and some look the other way
     float layer = mod(number * (kind < 0.5 ? 3.0 : 7.0) + floor(number / 10.0) * 3.0 + kind * 4.0, 10.0);
-    if (many == LARGE) { layer = mod(float(ORDER[int(mod(number, 20.0))]) + 3.0 * floor(number / 20.0), 10.0); }
+    if (many == LARGE) { layer = mod(float(ORDER[int(mod(number, 20.0))]) + 3.0 * floor(number / 20.0) + uOrder, 10.0); }
     vec2 own = vec2(mod(number, 977.0), kind);
     float turned = many == SMALL && chance(own) < 0.5 ? -1.0 : 1.0; // the large ones are never mirrored, their hands have a meaning
     tone = mix(1.0, mix(0.62, 1.18, chance(own + vec2(7.0, 5.0))), smoothstep(0.09, 0.16, 0.5 - abs(x - 0.5)));
     place_ = vec3(0.5 + (x - 0.5) * turned, y / high, layer);
-    empty_ = 0.0; float slot = (number - uFirst) * 0.5;
-    if (uHush > 0.0 && many == LARGE && slot > -0.25 && slot < 9.75 && fract(slot + 0.1) < 0.3) empty_ = uEmpty[int(slot + 0.25)] * (1.0 - smoothstep(0.65, 1.0, pow(abs(x - 0.5) / 0.37, 3.0) + pow(abs(y / high - 0.55) / 0.38, 3.0))); // the hollow inside its frame
-    vec4 cut = vec4(1.0, turned, 1.0, 1.0) * textureLod(uStones, place_, max(log2(seen * float(textureSize(uStones, 0).x) / wide), 0.0) + 5.0 * empty_) * (many == LARGE ? vec4(wide * 0.62, 0.72, 0.72, 1.0) : vec4(wide, 1.0, 1.0, 1.0));
+    vec4 cut = vec4(1.0, turned, 1.0, 1.0) * textureLod(uStones, place_, max(log2(seen * float(textureSize(uStones, 0).x) / wide), 0.0)) * (many == LARGE ? vec4(wide * 0.62, 0.72, 0.72, 1.0) : vec4(wide, 1.0, 1.0, 1.0));
     return vec4(cut.x, cut.y + LEAN * cut.z, cut.z - LEAN * cut.y, cut.w);
   }
   vec4 carving(vec3 q, float seen) { float s = part(q.y); return carvingAt(q, seen / s) * vec4(s, 1.0, 1.0, 1.0); }
@@ -114,7 +113,7 @@ const sceneFrag = /* glsl */ `
   ${LIGHT}
   in vec2 vUv; out vec4 o;
   uniform sampler2D uShape, uDeep, uAir, uChakra; uniform float uGlow, uFog, uSmoke, uFall, uLight, uSpread, uFill, uLow, uRound, uHot;
-  uniform vec3 uPort; uniform vec2 uBack; uniform float uAim, uEdge, uMatte, uDry, uFeather, uGild, uBeyond, uVeil, uSleep, uDusk, uJump, uBlaze, uWheel, uStill; uniform vec4 uTen[10]; uniform vec3 uStruck; uniform vec2 uTwin, uSwing; // uTen: where the ten stand that he is joined with, and how far each one is awake. uHush: how quiet the rest of the temple is then
+  uniform vec3 uPort; uniform vec2 uBack; uniform float uAim, uEdge, uMatte, uDry, uFeather, uGild, uBeyond, uVeil, uSleep, uDusk, uJump, uBlaze, uWave, uStill, uDim; uniform vec2 uTwin, uSwing; // uDim: how much of the light on Krishna is left, uJump: which turn of the wall the fire has reached, uWave: how dark the wall is where it has not been
   // uTwin: the middle of his other eye, uSwing: where the light wanders
 
   // Light on a rough surface: the soft part and the shine (GGX)
@@ -125,6 +124,7 @@ const sceneFrag = /* glsl */ `
     return (colour / PI + (mirror + (1.0 - mirror) * pow(1.0 - max(dot(v, h), 0.0), 5.0)) * shine) * nl;
   }
 
+  ${LAMP}
   const int RAYS = RAYS_;
   ${ROWS}
   // The air itself is lit by the chakra: the sum of its light along our look, exactly for a point of light in thin haze
@@ -154,31 +154,31 @@ const sceneFrag = /* glsl */ `
       float m = 0.5 * (before + t); vec3 q = c + ray * m;
       if (carving(q, seen).r >= R * part(q.y) - length(q.xz)) t = m; else before = m;
     }
-    vec3 q = c + ray * t, round_ = vec3(normalize(q.xz), 0.0).xzy, inward = normalize(-round_ - vec3(0.0, k_, 0.0)), upward = normalize(vec3(0.0, 1.0, 0.0) - round_ * k_), p = fromWell(q - c) + uEye, v = -ray; vec4 cut_ = carving(q, seen); float gild = 0.0;
+    vec3 q = c + ray * t, round_ = vec3(normalize(q.xz), 0.0).xzy, inward = normalize(-round_ - vec3(0.0, k_, 0.0)), upward = normalize(vec3(0.0, 1.0, 0.0) - round_ * k_), p = fromWell(q - c) + uEye, v = -ray; vec4 cut_ = carving(q, seen); vec3 stone = place_; his_ = isLarge_ ? step(abs(stone.z - uMolten.x), 0.5) : 0.0; float gild = 0.0;
     // From here on everything is counted in the well, also the light
-    vec3 east = cross(vec3(0.0, 1.0, 0.0), -round_), n = normalize(inward - (east * cut_.y + upward * cut_.z)), into = vec3(uSwing.x, uInto, uSwing.y), sun = toWell(SUN) + c + into; // the light goes into the well behind him, so the rings round him are the brightest
-    float open = cut_.a, age = tone, emptied = empty_;
+    vec3 east = cross(vec3(0.0, 1.0, 0.0), -round_), n = normalize(inward - (east * cut_.y + upward * cut_.z)), into = vec3(uSwing.x, uInto, uSwing.y), sun = uLamp.w > 0.0 ? uLamp.xyz : toWell(SUN) + c + into; // the light goes into the well behind him, so the rings round him are the brightest
+    float open = cut_.a, age = tone;
     gild = textureLod(uGolden, place_, max(log2(seen * 512.0 / (6.2831853 * R / LARGE)), 0.0)).r;
 
     float small = part(q.y); gild *= 1.0 - uDusk;
     // The fire of the chakra jumps from ring to ring towards us. Where it has been, the seams burn and the avatars are molten gold
-    float caught = 0.0, fire = 0.0;
-    if (uBlaze > 0.0) {
+    float caught = 0.0, fire = 0.0, reached = 1.0;
+    if (uBlaze + uWave > 0.0) {
       const float GROUP = LOW * 2.0 + REST + TALL, RINGS = 11.0;
-      float round_a = atan(q.x, -q.z), up = climb(q.y) + uWell.z + GROUP * round_a / (2.0 * PI), y = mod(up, GROUP), ring = RINGS - climb(q.y) / GROUP, step_ = uJump * (RINGS + 2.0);
-      float front = floor(step_) + smoothstep(0.0, 0.55, fract(step_)) - 0.25 * (0.5 + 0.5 * sin(round_a * 3.0 + floor(step_) * 2.1));
-      caught = smoothstep(0.0, 0.35, front - ring) * uBlaze;
+      float round_a = atan(q.x, -q.z), up = climb(q.y) + uWell.z + GROUP * round_a / (2.0 * PI), y = mod(up, GROUP), ring = RINGS + (y - climb(q.y)) / GROUP; // the row is one long thread, and ring grows all along it
+      float front = uJump - 0.10 * (0.5 + 0.5 * sin(round_a * 23.0 + ring * 9.0));
+      caught = smoothstep(0.0, 0.35, front - ring) * uBlaze; reached = mix(1.0, smoothstep(-0.3, 0.9, front - ring), uWave);
       float seam = min(min(y, GROUP - y), min(abs(y - LOW), min(abs(y - LOW - REST), abs(y - 2.0 * LOW - REST)))), line_ = max(0.030, seen / small * 0.8);
       float flame = 0.7 + 0.5 * gn(vec2(round_a * 14.0, climb(q.y) * 2.0 - uTime * 1.6), 0, 61);
-      fire = caught * flame * (exp(-seam * seam / (line_ * line_)) * 2.6 + exp(-seam * 7.0) * 0.32 + 3.0 * exp(-max(front - ring, 0.0) * 5.0) * exp(-seam * 5.0));
+      fire = caught * flame * (exp(-seam * seam / (line_ * line_)) * 1.5 + exp(-seam * 7.0) * 0.32 + 6.0 * exp(-max(front - ring, 0.0) * 5.0) * exp(-seam * 5.0));
     }
     // The chakra is a ring, not a point, so we look from here at several places of it and the edges become soft
     float away = length(sun - q), long_ = min(1.8, away * 0.8), shade = 0.0, first = dither(7.0);
     // These rays are the dearest part of the picture, so none is sent where the light cannot arrive or cannot be seen
-    int rays = dot(n, normalize(sun - q)) < -0.12 ? 0 : RAYS;
+    bool isLamp = uLamp.w > 0.0; int rays = dot(n, normalize(sun - q)) < -0.12 || (isLamp && dot(q - uPool.xyz, q - uPool.xyz) * uPool.w > 1.0) ? 0 : RAYS;
     for (int ray_ = 0; ray_ < rays; ray_++) {
       if (ray_ == 2 && (shade < 0.001 || shade > 1.999)) { shade *= float(RAYS) * 0.5; break; } // two that agree are enough
-      vec3 to = normalize(toWell(mix(SUN, ringAt((float(ray_) + first) / float(RAYS)), 0.8)) + c + into - q); float k = 0.004 * small, clear = 1.0;
+      float way = (float(ray_) + first) / float(RAYS); vec3 to = normalize((isLamp ? sun + 0.09 * vec3(cos(way * 2.0 * PI), sin(way * 2.0 * PI), 0.0) : toWell(mix(SUN, ringAt(way), 0.8)) + c + into) - q); float k = 0.004 * small, clear = 1.0;
       for (int i = 0; i < 40; i++) {
         vec3 s = q + to * k; float size = part(s.y), stands = R * size - length(s.xz);
         if (stands > MOST * size || k > long_) break;
@@ -200,7 +200,7 @@ const sceneFrag = /* glsl */ `
     float rough = clamp(uMatte - 0.05 * open - 0.08 * patch_ + 0.08 * grain, 0.4, 1.0);
     // Where his light is strong, the avatars are gold. Its border is not a clean line, it creeps over the stone
     gild *= (1.0 - smoothstep(0.0, 1.0, (away - uGild) / 5.0 + 0.55 * fbm(paint * 1.1, 0, 4, 47) + 0.25 * fbm(paint * 7.0, 0, 3, 49)));
-    gild = max(gild, 0.92 * caught * textureLod(uGolden, place_, 2.0).r); colour = mix(colour, vec3(0.52, 0.27, 0.075) * (0.7 + 0.3 * age), gild); rough = mix(rough, 0.46 + 0.10 * patch_, gild); vec3 mirror = mix(vec3(0.030), vec3(1.0, 0.62, 0.24) * mix(0.20, 0.62, open), gild);
+    gild = max(gild, max(0.92 * caught, moltenAt(stone, patch_)) * textureLod(uGolden, stone, 2.0).r); colour = mix(colour, vec3(0.52, 0.27, 0.075) * (0.7 + 0.3 * age), gild); rough = mix(rough, 0.46 + 0.10 * patch_, gild); vec3 mirror = mix(vec3(0.030), vec3(1.0, 0.62, 0.24) * mix(0.20, 0.62, open), gild);
     vec3 light = vec3(0.0);
     for (int i = 0; i < 8; i++) {
       vec3 at_ = ringAt((float(i) + 0.5) / 8.0), l = toWell(at_) + c + into - q; float d2 = dot(l, l);
@@ -214,15 +214,11 @@ const sceneFrag = /* glsl */ `
     light *= mix(1.0, smoothstep(0.12, 0.72, dot(v, inward)), uEdge);
     // What comes back from all the lit stones, and a breath of cold light so that the dark ones are not lost
     float reach = 1.0 / (1.0 + 0.10 * away * away);
-    light += colour * open * open * (FIRE * vec3(1.0, 0.75, 0.55) * 0.03 * reach + mix(vec3(0.75, 0.90, 1.0), vec3(1.0, 0.74, 0.48), uDusk) * uFill * (1.0 + 2.3 * uDusk) * (0.45 + 0.55 * max(dot(n, normalize(vec3(-0.5, 0.75, 0.6))), 0.0)));
-    light *= (1.0 - uHush) * (1.0 - 0.88 * emptied); fire *= 1.0 - 0.80 * uHush; caught *= 1.0 - 0.80 * uHush;
+    light += colour * open * open * (FIRE * vec3(1.0, 0.75, 0.55) * 0.03 * reach + mix(vec3(0.75, 0.90, 1.0), vec3(1.0, 0.74, 0.48), uDusk * uFaint) * uFill * (1.0 + 2.3 * uDusk) * uFaint * (0.45 + 0.55 * max(dot(n, normalize(vec3(-0.5, 0.75, 0.6))), 0.0)));
+    if (isLamp) light += lamplight(n, v, q, colour, mirror, rough, open, shade, stone, gild);
     light += FIRE * fire * mix(0.45, 1.0, open) * vec3(1.0, 0.80, 0.55) + colour * FIRE * vec3(1.0, 0.70, 0.40) * caught * open * 0.34;
-    // Where a thread arrives the avatar wakes up: the light comes out of his heart and runs over the carving
-    if (uHush > 0.0) for (int i = 0; i < 10; i++) {
-      vec3 to = uTen[i].xyz - p; float d2 = dot(to, to), size = small * small; if (uTen[i].w < 0.01 || d2 > 5.0 * size) continue;
-      vec3 l = normalize(toWell(uTen[i].xyz + normalize(uEye - uTen[i].xyz) * 0.9 * small) + c - q);
-      light += uTen[i].w * exp(-d2 / size * 1.3) * (lit(n, v, l, mix(colour, vec3(0.75, 0.40, 0.12), 0.7), vec3(1.0, 0.62, 0.24) * 0.5, 0.42) * 2.6 * vec3(1.0, 0.80, 0.52) + vec3(1.0, 0.42, 0.10) * 0.05) * mix(0.5, 1.0, open) * (1.0 - 0.80 * emptied);
-    }
+    light += vec3(1.0, 0.60, 0.21) * gild * caught * open * (0.10 + 0.85 * pow(max(dot(n, normalize(sun - q)), 0.0), 1.5)); // the avatars are polished gold and answer the light
+    light *= reached;
     // The air of the well lies between us and what is far away
     light *= exp(-uFog * t);
     light = mix(light + haze(ray, sun - c - vec3(0.0, uInto, 0.0), t) * (1.0 - 0.6 * uDusk), beyond, uVeil * (1.0 - smoothstep(0.10, 0.75, small))); // the smallest rings are lost in his light
@@ -288,17 +284,16 @@ const sceneFrag = /* glsl */ `
     vec2 out_ = p.xy - SUN.xy; float away2 = max(length(out_) - ${(SUN.radius * 0.9).toFixed(3)}, 0.0), way = fract((-2.4504 - atan(out_.y, out_.x) + uTurn) / 6.2831853);
     float edge = 1.0 - smoothstep(0.50, 0.985, textureLod(uBody, at, blur + 1.6).a), faces = clamp(dot(n.xy, normalize(-out_ + 0.0001)) * 0.9 + 0.32, 0.0, 1.2);
     float burns = mix(ringOn(way), 0.22 + 0.78 * uGrow, smoothstep(0.5, 1.0, uRun)) * smoothstep(0.0, 0.1, uRun) / (1.0 + 2.5 * away2 * away2) * mix(1.0, 0.10 + 0.85 * smoothstep(0.60, 0.77, at.y), uStill); // with his ten only his hair, neck and shoulders burn
-    light += uStruck.z * vec3(1.0, 0.46, 0.12) * (3.0 * edge + 1.2 * cut * (1.0 - smoothstep(0.55, 1.0, textureLod(uBody, at, blur + 4.0).a))) * exp(-dot(p.xy - uStruck.xy, p.xy - uStruck.xy) * 45.0);
     light += FIRE * burns * (vec3(1.0, 0.72, 0.5) * 0.7 * pow(edge, 2.2) * faces + vec3(1.0, 0.56, 0.28) * 5.4 * pow(edge, 2.2) * (1.0 - 0.7 * robe) + mirror * 0.9 * faces * pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0) + vec3(1.0, 0.5, 0.2) * robe * 0.45 * cut * smoothstep(0.05, 0.28, abs(at.x - 0.47)));
     // His feet with their anklets are the ones of the picture too, and the robe is yellow silk
     float feet = 1.0 - smoothstep(0.185, 0.215, at.y); light = mix(light, (pow(paint, vec3(2.2)) * vec3(3.3, 1.55, 0.58) * (1.0 - 0.75 * edge) + vec3(0.012, 0.008, 0.005) + round_ * FIRE * 0.9) * uGrow, feet);
     light *= mix(vec3(1.0), vec3(1.75, 1.88, 1.15), robe * (1.0 - feet));
-    return vec4(light * there, there);
+    return vec4(light * uDim * there, there);
   }
 
   // The chakra stands behind him like the halo of a temple statue, and its rim burns
   vec4 halo(vec3 dir, vec3 from, float power, vec3 v) {
-    vec3 q = uEye + dir * (uEye.z - SUN.z); vec2 p = (q.xy - SUN.xy) / ${SUN.radius}; float r = length(p), px = fwidth(r), inside = 1.0 - smoothstep(1.16, 1.16 + px, r); vec2 dx = dFdx(p) * 0.435, dy = dFdy(p) * 0.435; vec4 seen = vec4(0.0);
+    vec3 facing = vec3(sin(uTilt), 0.0, cos(uTilt)), q = uEye + dir * (dot(SUN - uEye, facing) / min(dot(dir, facing), -0.05)); vec2 p = vec2(dot(q - SUN, vec3(facing.z, 0.0, -facing.x)), q.y - SUN.y) / ${SUN.radius}; float r = length(p), px = fwidth(r), inside = 1.0 - smoothstep(1.16, 1.16 + px, r); vec2 dx = dFdx(p) * 0.435, dy = dFdy(p) * 0.435; vec4 seen = vec4(0.0);
     if (r < 1.18) {
       float c = cos(uTurn), s = sin(uTurn); vec2 at = mat2(c, -s, s, c) * p * 0.435 + 0.5; vec4 cut = textureGrad(uChakra, at, dx, dy);
       float carved = dot(cut.rgb, vec3(0.3, 0.6, 0.1)); vec3 gold = vec3(1.0, 0.56, 0.18) * carved * carved, to = from - q; float away = dot(to, to);
@@ -308,7 +303,7 @@ const sceneFrag = /* glsl */ `
       light += (vec3(1.0, 0.20, 0.018) * 0.9 * smoothstep(0.1, 0.6, carved) + vec3(1.0, 0.46, 0.10) * uHot * carved * carved * carved) * uGrow * hot * smoothstep(-0.05, 0.08, uRun - way) * (0.22 + 1.15 * smoothstep(0.35, 1.0, r));
       seen = vec4(light, cut.a) * inside;
     }
-    return seen;
+    return seen * vec4(vec3(uRing), 1.0) * uHere;
   }
 
   void main() {
@@ -320,8 +315,8 @@ const sceneFrag = /* glsl */ `
     vec3 q = uEye + dir * (uEye.z - Z);
     vec2 air = texture(uAir, see).rg * uSmoke * (1.0 - 0.55 * uDusk);
     light += air.y * FIRE;
-    vec4 ring = halo(dir, from, power, v); light = light * (1.0 - ring.a) + ring.rgb;
-    light += uStruck.z * vec3(1.0, 0.55, 0.20) * 1.6 / pow(1.0 + dot(q.xy - uStruck.xy, q.xy - uStruck.xy) * 420.0, 1.8); // where the stream has struck him
+    vec4 ring = halo(dir, from, power, v); bool isBefore = SUN.z > Z; // on its way round him the chakra passes before him too
+    light += trail(dir, false); if (!isBefore) light = light * (1.0 - ring.a) + ring.rgb;
     vec2 at = onBody(q.xy);
     // Only the cloth moves in the wind. His hands, his legs and his feet are stone and never bend
     vec4 cloth = textureLod(uBody, clamp(at, 0.0, 1.0), 4.5); float hang = (1.0 - smoothstep(0.25, 0.60, at.y)) * smoothstep(0.20, 0.30, at.y) * smoothstep(0.10, 0.30, (cloth.r - cloth.b) / (cloth.r + 0.03)) * smoothstep(0.02, 0.12, abs(at.x - 0.47)) * (1.0 - uStill), side = abs(at.x - 0.47);
@@ -329,8 +324,8 @@ const sceneFrag = /* glsl */ `
     at.y += hang * side * 0.045 * sin(uTime * 1.1 + at.x * 17.0);
     at = mix(at, vec2(0.47, 0.70), 0.0045 * (1.0 - uStill) * sin(uTime * 1.05) * (1.0 - smoothstep(0.10, 0.30, length((at - vec2(0.47, 0.70)) * vec2(0.8, 1.6))))); // his chest
     float blur = max(0.0, log2(uPixel * (uEye.z - Z) / 1.183 * float(textureSize(uBody, 0).y)));
-    vec4 gold = him(at, vec3(q.xy, Z), v, from, power, blur);
-    light = light * (1.0 - gold.a) + gold.rgb + air.x * FIRE;
+    vec4 gold = uHere > 0.0 ? him(at, vec3(q.xy, Z), v, from, power, blur) : vec4(0.0);
+    light = light * (1.0 - gold.a) + gold.rgb + air.x * FIRE + trail(dir, true); if (isBefore) light = light * (1.0 - ring.a) + ring.rgb;
     o = vec4(min(light, vec3(40.0)), 1.0);
   }`;
 
@@ -341,12 +336,13 @@ export function createTemple({ body, shape, deep, stones, golden, chakra, isSmal
   const shared = {
     uBody: V(body), uEye: V(new THREE.Vector3(0, 0.35, 5.15)), uDoor: V(new THREE.Vector3(-1.5, 1.7, 2.9)), uPower: V(0), uTurn: V(0),
     uTan: V(new THREE.Vector2(0.44, 0.247)), uShift: V(0.068), uFrame: V(0), uTime: V(0), uRun: V(0), uGrow: V(0),
+    uSun: V(new THREE.Vector3(0, SUN.y, SUN.z)), uOrbit: V(new THREE.Vector2()), uTilt: V(0), uRing: V(0), uHere: V(0),
   };
   const scene = fsMaterial(sceneFrag.replace("RAYS_", isSmall ? "1" : "3").replace("STEPS_", isSmall ? "150" : "260"), { // the shadows on the wall are the dearest part, a phone gets fewer rays and steps
     ...shared,
     uShape: V(shape), uDeep: V(deep), uStones: V(stones), uWell: V(new THREE.Vector3(0.92, 2.8, 0.7)), uLow: V(1.0), uAim: V(0.15),
-    uTen: V(Array.from({ length: 10 }, () => new THREE.Vector4())), uHush: V(0), uFirst: V(0), uEmpty: V(new Array(10).fill(0)), uStruck: V(new THREE.Vector3()), uInto: V(11.0), uMatte: V(0.9), uDry: V(0.75), uFeather: V(7), uTop: V(WELL.top), uGild: V(7), uSleep: V(0.8), uBeyond: V(0.30),
-    uVeil: V(0.7), uSpins: V(new THREE.Vector4()), uDusk: V(0), uJump: V(0), uBlaze: V(0), uWheel: V(0), uStill: V(0), uTwin: V(new THREE.Vector2(-9, 0)), uSwing: V(new THREE.Vector2()),
+    uLamp: V(new THREE.Vector4()), uPool: V(new THREE.Vector4()), uMolten: V(new THREE.Vector2()), uFaint: V(1), uWave: V(0), uDim: V(1), uOrder: V(0), uInto: V(11.0), uMatte: V(0.9), uDry: V(0.75), uFeather: V(7), uTop: V(WELL.top), uGild: V(7), uSleep: V(0.8), uBeyond: V(0.30),
+    uVeil: V(0.7), uSpins: V(new THREE.Vector4()), uDusk: V(0), uJump: V(0), uBlaze: V(0), uStill: V(0), uTwin: V(new THREE.Vector2(-9, 0)), uSwing: V(new THREE.Vector2()),
     uPort: V(new THREE.Vector3(0.5, 0.5, 1)),
     uGolden: V(golden), uEdge: V(0.88),
     uBack: V(new THREE.Vector2(0.55, 1.0)), uRound: V(3.9), uHot: V(3.8), uGlow: V(0.0016),

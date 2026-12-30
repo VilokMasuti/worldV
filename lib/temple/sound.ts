@@ -10,6 +10,7 @@ export function createSound() {
   let isMuted = false;
   let isGone = false;
   let wasInside = false;
+  let wasSilent = false;
 
   function open() {
     const made = (context = new AudioContext());
@@ -22,9 +23,10 @@ export function createSound() {
     playing?.source.stop(made.currentTime + 3);
     playing = undefined;
   }
+  const QUIET = 0.05; // how loud the song still is while the temple is black
   function startSong(made: AudioContext, buffer: AudioBuffer) {
     const source = new AudioBufferSourceNode(made, { buffer }), fade = new GainNode(made, { gain: 0 });
-    fade.gain.setTargetAtTime(1, made.currentTime, 0.35); // it swells while his eyes open
+    fade.gain.setTargetAtTime(wasSilent ? QUIET : 1, made.currentTime, 0.35); // it swells while his eyes open
     source.connect(fade).connect(all);
     source.start();
     playing = { source, fade };
@@ -57,8 +59,12 @@ export function createSound() {
       isMuted = value;
       if (context) all.gain.setTargetAtTime(value ? 0 : 1, context.currentTime, 0.12);
     },
-    // Called for every picture. isInside: the visitor is in the part of the film that has the song
-    follow(isInside: boolean) {
+    // Called for every picture. isInside: the visitor is in the part of the film that has the song. isSilent: the temple is black and holds its breath
+    follow(isInside: boolean, isSilent: boolean) {
+      if (isSilent !== wasSilent) {
+        wasSilent = isSilent;
+        if (context) playing?.fade.gain.setTargetAtTime(isSilent ? QUIET : 1, context.currentTime, isSilent ? 0.45 : 0.10); // it sinks, and it comes back with the light at once
+      }
       if (isInside === wasInside || context?.state !== "running" || !melody) return;
       wasInside = isInside;
       if (isInside) startSong(context, melody); else stopSong(context);

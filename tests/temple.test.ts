@@ -9,9 +9,8 @@ import { dampingRatio, pull } from "../lib/temple/spring.ts";
 import { placeLetters } from "../lib/temple/title/letters.ts";
 import { createFall } from "../lib/temple/garden/fall.ts";
 import { placeGarden, toFace, toWorld } from "../lib/temple/garden/place.ts";
-import { avatarAt, backOf, climbOf, FIGURES, LARGE_ROW, settleTen, standsHome, tenOn, toScreen, type Look } from "../lib/temple/niches.ts";
-import { createTurns, dueAt, GILDS, JOINED, STRIKES } from "../lib/temple/turns.ts";
-import { arrangeFibres, breathAt, gripAt, hangAt, HANDS, ropeOf } from "../lib/temple/web.ts";
+import { avatarAt, climbOf, LARGE_ROW, onWall, placeOf, settleTen, tenOn, toScreen, type Look } from "../lib/temple/niches.ts";
+import { asideAt, cameraAt, chakraAt, chooseRing, createStory, lampAt, lightAt, riseAt, TOLD, wheelAt } from "../lib/temple/darshan.ts";
 
 const STEP = 1 / LONG; // one hundredth of a screen
 const places = Array.from({ length: LONG + 1 }, (_, i) => i / LONG);
@@ -61,8 +60,8 @@ test("the name fills a phone and stands wide on a computer, always as a whole an
 
 test("the temple goes dark and wakes again before we leave it, and he looks at us before he closes his eyes", () => {
   for (const place of places) if (momentAt(place).dusk > 0) assert.equal(momentAt(place).dive, 1, `at ${place}`);
-  assert.equal(momentAt(280 / LONG).dusk, 1);
-  const { dive, lids, gaze, day } = momentAt(1154 / LONG);
+  assert.equal(momentAt(192 / LONG).dusk, 1);
+  const { dive, lids, gaze, day } = momentAt(1274 / LONG);
   assert.deepEqual([dive, lids, gaze, day], [0, 1, 1, 0]);
 });
 
@@ -70,7 +69,7 @@ test("the rings stand still while he is joined with his ten", () => {
   for (const place of places.slice(1)) {
     const now = momentAt(place), before = momentAt(place - STEP);
     if (now.lock === 1 && before.lock === 1) assert.ok(now.spin - before.spin < 0.01, `a ring turns at ${place}`);
-    if (speechAt(place) === "said") assert.ok(now.lock === 1 && now.wires === 1, `at ${place}`);
+    if (speechAt(place) === "said") assert.ok(now.lock === 1 && now.ten === TOLD, `at ${place}`);
   }
 });
 
@@ -89,102 +88,110 @@ test("his eyes are closed before the white comes, everything is white before the
   assert.equal(partAt(WHITE), "white");
 });
 
-test("every avatar has half a screen for himself, and nothing else holds the visitor for longer than one", () => {
-  const [[from], [to]] = FILM.wires, vh = (to - from) * LONG;
-  for (let avatar = 1; avatar < 10; avatar++) assert.ok(Math.abs((dueAt(avatar) - dueAt(avatar - 1)) * vh - 50) < 1);
-  assert.ok((1 - GILDS) * vh < 130 && places.filter((place) => speechAt(place) === "said").length <= 101);
+test("every avatar has at least a third of a screen for himself, and nothing holds the visitor for longer than one screen", () => {
+  const at = (story: number) => places.find((place) => momentAt(place).ten >= story)! * LONG;
+  for (let avatar = 0; avatar < 10; avatar++) { const vh = at(avatar + 1) - at(avatar); assert.ok(vh > 33 && vh < 55, `${avatar}: ${vh}`); }
+  assert.ok(places.filter((place) => speechAt(place) === "said").length <= 101);
   const [[waterFrom], [waterTo]] = FILM.water; assert.ok((waterTo - waterFrom) * LONG <= 100.001);
 });
 
-test("he speaks when all ten are joined with him, and not before the last one does, however fast the visitor was", () => {
-  assert.deepEqual([816, 906, 986].map((vh) => speechAt(vh / LONG)), ["waits", "said", "heard"]);
-  assert.deepEqual([816, 906, 986].map((vh) => speechAt(heardAt(vh / LONG, false))), ["waits", "waits", "heard"]);
-  assert.deepEqual([momentAt(906 / LONG).wires, momentAt(906 / LONG).taken], [1, 0]);
+test("he speaks when all ten are gold, and not before, however fast the visitor was", () => {
+  assert.deepEqual([936, 1026, 1106].map((vh) => speechAt(vh / LONG)), ["waits", "said", "heard"]);
+  assert.deepEqual([936, 1026, 1106].map((vh) => speechAt(heardAt(vh / LONG, false))), ["waits", "waits", "heard"]);
+  assert.deepEqual([momentAt(1026 / LONG).ten, momentAt(1026 / LONG).taken], [TOLD, 0]);
 });
 
-// Plays the scene like the film does. at: where the scroll is at this second. The times say when each one strikes and when the wall is golden
-function play(at: (second: number) => { comes: number; gone?: number; isFar?: boolean }, seconds: number) {
-  const turns = createTurns(), strikes: number[] = []; let golden = Infinity, step = 0, jerk = 0;
+// Plays the scene like the film does. goal: where the scroll is in the story at this second
+function play(goal: (second: number) => number, seconds: number) {
+  const story = createStory(), seen = new Set<number>(); let told = Infinity, silent = 0, flash = 0, before = lightAt(story.state);
   for (let second = 0; second < seconds; second += 1 / 60) {
-    const before = turns.ten.map((one) => ({ ...one })), { comes, gone = 0, isFar = false } = at(second); turns.step(1 / 60, comes, gone, isFar);
-    if (turns.state.gold > 0.7) golden = Math.min(golden, second);
-    assert.ok(turns.ten.every(({ way }) => way <= JOINED), "somebody leaves the wall");
-    turns.ten.forEach((one, i) => {
-      if (before[i].way < STRIKES && one.way >= STRIKES) strikes[i] ??= second;
-      step = Math.max(step, Math.abs(one.way - before[i].way)); jerk = Math.max(jerk, Math.abs(one.speed - before[i].speed));
-    });
+    story.step(goal(second), 1 / 60, false);
+    const light = lightAt(story.state);
+    if (light.lamp > 0.25) seen.add(Math.round(light.turn));
+    if (story.isTold()) told = Math.min(told, second);
+    if (light.value > 9 && light.lamp < 0.02 && light.glow < 0.01 && light.him < 0.01) silent += 1 / 60;
+    for (const name of ["lamp", "glow", "him"] as const) flash = Math.max(flash, Math.abs(light[name] - before[name]));
+    before = light;
   }
-  return { turns, strikes, golden, step, jerk };
+  return { story, seen: [...seen], told, silent, flash };
 }
 
-test("slowly scrolled, one after the other joins him from the wall, and only then the wall turns golden", () => {
-  const { turns, strikes, golden } = play((second) => ({ comes: Math.min(1, second / 25) }), 29);
-  assert.ok(turns.isJoined() && turns.state.gold === 1);
-  strikes.slice(1).forEach((strike, i) => assert.ok(strike > strikes[i]));
-  assert.ok(strikes.length === 10 && strikes[9] < golden, `${strikes[9]} ${golden}`);
+test("slowly scrolled, the ten come through the light one after the other, then it is black, and then all of them are gold", () => {
+  const { story, seen, silent, flash } = play((second) => Math.min(TOLD, -1 + second / 2), 44);
+  assert.deepEqual(seen, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.ok(story.isTold() && silent > 0.4 && flash < 0.13, `${silent} ${flash}`);
 });
 
-test("in a fling all of it is still seen in the same order, and it takes less than five seconds", () => {
-  const { turns, strikes, golden, step } = play(() => ({ comes: 1 }), 5);
-  assert.ok(turns.isJoined() && turns.state.gold === 1 && step < 0.13 && strikes[9] < golden, `${step} ${strikes[9]} ${golden}`);
-  strikes.slice(1).forEach((strike, i) => assert.ok(strike - strikes[i] > 0.05));
+test("in a fling the silence and the great light are still seen, it is over in less than eighteen seconds, and the lamp never flickers", () => {
+  const { seen, told, silent, flash } = play(() => TOLD, 20);
+  assert.ok(seen.length === 10 && told > 4 && told < 18 && silent > 0.4 && flash < 0.13, `${told} ${silent} ${flash}`);
+  const story = createStory(), lamps: number[] = [];
+  for (let i = 0; i < 540; i++) { story.step(TOLD, 1 / 60, false); if (story.state.value > 2.5 && story.state.value < 7.5) lamps.push(lightAt(story.state).lamp); }
+  assert.ok(Math.max(...lamps) - Math.min(...lamps) < 0.1, `${Math.min(...lamps)} ${Math.max(...lamps)}`);
 });
 
-test("scrolling back undoes it in the opposite order, and turning round halfway keeps his place and is no jerk", () => {
-  const { turns, step } = play((second) => ({ comes: second < 5 ? 1 : 0 }), 10);
-  assert.ok(!turns.isThere() && turns.state.gold === 0 && step < 0.13);
-  const { turns: turned, step: way, jerk } = play((second) => ({ comes: second < 0.6 ? 0.02 : 0 }), 3);
-  assert.ok(!turned.isThere() && way < 0.13 && jerk < 2.6, `${way} ${jerk}`);
+test("wherever the visitor stops, the story comes to rest where the scroll says, forwards and backwards", () => {
+  for (const from of [-1, TOLD]) for (const goal of [-1, 0.5, 6.5, 10.5, 11.5, 13.5, TOLD]) assert.equal(play((second) => (second < 20 ? from : goal), 45).story.state.value, goal);
 });
 
-test("wherever the visitor stops, everything comes to rest where the scroll says, forwards and backwards", () => {
-  for (const from of [0, 1]) for (const [comes, way, gold] of [[0, 0, 0], [0.89, JOINED, 0], [0.95, JOINED, 1], [1, JOINED, 1]]) {
-    const { turns } = play((second) => ({ comes: second < 5 ? from : comes }), 15);
-    assert.ok(turns.ten.every((one) => one.way === way) && turns.state.gold === gold, `from ${from} to ${comes}: ${turns.ten.map((one) => one.way)} ${turns.state.gold}`);
-  }
-});
-
-test("who is far past them finds them joined with him when he comes back", () => {
-  assert.ok(play((second) => ({ comes: 1, gone: second < 2 ? 0.01 : 1, isFar: true }), 3).turns.isJoined());
-  const back = play((second) => ({ comes: 1, gone: second < 6 ? 1 : 0, isFar: second < 6 }), 9).turns;
-  assert.ok(back.isJoined() && back.ten.every(({ gone }) => gone === 0));
-});
-
-test("on every visit his ten stand in the same places, in the wall, all on the screen, and no stream crosses another avatar", () => {
-  assert.deepEqual([...tenOn(0).map((stone) => LARGE_ROW[stone])], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
-  const at = new Float32Array(3);
-  for (const { aspect, tall, eye, wellX, zoom, y } of [
-    { aspect: 16 / 9, tall: 0.47, eye: { x: 0, y: 0.10, z: 2.35 }, wellX: 1.0894, zoom: 0.754, y: 0.452 }, { aspect: 390 / 844, tall: 0.75, eye: { x: 0, y: 0.06, z: 2.15 }, wellX: 1.0249, zoom: 0.70, y: 0.492 }]) {
-    const look: Look = { eye, tan: { x: tall * aspect, y: tall }, shift: (0.5 - eye.y) / (eye.z - 0.75) }; let first: number[] | undefined;
+test("each of the ten comes to the same place in front of the lamp, stands upright there, and fills the screen without being cut", () => {
+  for (const { aspect, tall, eye, wellX } of [{ aspect: 16 / 9, tall: 0.47, eye: { x: 0, y: 0.10, z: 2.35 }, wellX: 1.0894 }, { aspect: 390 / 844, tall: 0.75, eye: { x: 0, y: 0.06, z: 2.15 }, wellX: 1.0249 }]) {
+    const look: Look = { eye, tan: { x: tall * aspect, y: tall }, shift: (0.5 - eye.y) / (eye.z - 0.75) };
     for (const [spin, high] of [[0, -20], [3, -20.7], [11, -23], [1, 40]]) {
-      const well = { x: wellX, y: 1.2, z: high }, { turn, turns, rises } = settleTen(9.6, 1.4, well, spin), settled = { ...well, z: high + rises }, stones = tenOn(turn);
-      assert.ok(Math.abs(turns) <= Math.PI + 1e-9 && Math.abs(climbOf(turn + 10, settled, spin + turns) - 9.6) < 1e-6);
-      const hearts = [...stones].sort((a, b) => a - b).map((stone) => toScreen(look, avatarAt(stone, settled, spin + turns, eye))).flatMap((p) => [p.x, p.y]);
-      first ??= hearts; hearts.forEach((value, i) => assert.ok(Math.abs(value - first![i]) < 1e-6));
-      stones.forEach((stone, avatar) => assert.equal((((LARGE_ROW[((stone % 20) + 20) % 20] + 3 * Math.floor(stone / 20)) % 10) + 10) % 10, avatar)); // the same count as in carvingAt()
-      const stands = stones.map((stone, avatar) => standsHome(stone, FIGURES[avatar].shape, settled, spin + turns, look)); stands.forEach((stand, avatar) => {
-        const half = (stand.high * zoom) / 2, wide = (half * FIGURES[avatar].shape) / aspect, x = 0.5 + (stand.x * zoom) / aspect, up = y + stand.y * zoom;
-        assert.ok(x - wide > 0 && x + wide < 1 && up - half > 0 && up + half < 1, `${avatar} is cut at ${aspect}: ${x} ${up}`);
-        const rope = ropeOf(look, backOf(stand, avatar), stand.near);
-        for (let along = 0; along <= 1; along += 0.02) {
-          hangAt(at, 0, along, rope, look); const p = toScreen(look, { x: at[0], y: at[1], z: at[2] });
-          stands.forEach((other, i) => { if (i !== avatar) assert.ok(Math.abs(p.x - other.x) > other.high * FIGURES[i].shape * 0.45 || Math.abs(p.y - other.y) > other.high * 0.45, `the stream of ${avatar} crosses ${i} at ${aspect}`); });
-        }
-      });
+      const well = { x: wellX, y: 1.2, z: high }, ring = chooseRing(well, spin), settled = { ...well, z: high + ring.rises }, turn = settleTen(9.6, 0.93, well, spin + 9.5 * 0.2 * Math.PI).turn;
+      assert.ok(Math.abs(ring.turns) <= Math.PI + 1e-9);
+      for (let avatar = 0; avatar < 10; avatar++) {
+        const light = lightAt({ value: avatar + 0.5, lamp: 1 }), stone = turn + 2 * avatar, place = placeOf(stone, settled, spin + wheelAt(1, ring, light));
+        assert.ok(Math.abs(place.angle - ring.place.angle) < 1e-6 && Math.abs(place.climb - ring.place.climb) < 1e-6 && light.lamp === 1, `${avatar}`);
+        assert.equal((LARGE_ROW[((stone % 20) + 20) % 20] + 3 * Math.floor(stone / 20) + ring.order + 1000) % 10, avatar); // the same count as in carvingAt(), so the first is Matsya
+        const { x, y, zoom } = cameraAt(aspect, 0, ring, light, look, settled);
+        const [foot, head] = [-0.75, 1.1].map((up) => { const p = toScreen(look, avatarAt({ ...place, climb: place.climb + up }, settled, eye)); return { x: x + (p.x * zoom) / aspect, y: y + p.y * zoom }; });
+        assert.ok(head.y - foot.y > 0.4 && Math.abs(head.x - foot.x) * aspect < 0.12 && foot.y > 0.02 && head.y < 0.98, JSON.stringify({ aspect, foot, head }));
+        const { lamp, pool } = lampAt(ring, light, { lean: 0 }, 0), { inward, point } = onWall(ring.place);
+        assert.ok((lamp[0] - point.x) * inward.x + (lamp[1] - point.y) * inward.y + (lamp[2] - point.z) * inward.z > 0.2 && pool[3] > 0, "the lamp hangs in front of the wall");
+      }
     }
   }
 });
 
-test("every avatar has the same number of fibres on both sides, and the power that goes into him arrives before it comes out again", () => {
-  for (const isSmall of [true, false]) for (let avatar = 0; avatar < 10; avatar++) {
-    const own = arrangeFibres(isSmall).filter((fibre) => fibre.avatar === avatar && !fibre.isCore);
-    assert.ok(own.length >= 7 && Math.abs(own.reduce((sum, { side }) => sum + side, 0)) <= 1);
+test("while we walk past an avatar he stays whole on the screen, and our way never jumps", () => {
+  for (const { aspect, tall, y, z } of [{ aspect: 16 / 9, tall: 0.47, y: 0.10, z: 2.35 }, { aspect: 390 / 844, tall: 0.75, y: 0.06, z: 2.15 }]) {
+    const well = { x: 1.06, y: 1.2, z: -20 }, ring = chooseRing(well, 0), settled = { ...well, z: well.z + ring.rises }; let before: number[] | undefined;
+    for (let value = 0.01; value < TOLD; value += 0.01) {
+      const light = lightAt({ value, lamp: 1 }), eye = { x: asideAt(light), y, z }, look: Look = { eye, tan: { x: tall * aspect, y: tall }, shift: (0.5 - y) / (z - 0.75) }, { x, y: high, zoom } = cameraAt(aspect, 0, ring, light, look, settled);
+      const now = [eye.x, zoom, ...chakraAt(light).sun]; now.forEach((one, i) => assert.ok(before === undefined || Math.abs(one - before[i]) < 0.12, `${i} at ${value}`)); before = now;
+      const share = value % 1; if (value > 10 || share < 0.2 || share > 0.8) continue;
+      for (const up of [-0.75, 1.1]) { const p = toScreen(look, avatarAt({ ...ring.place, climb: ring.place.climb + up }, settled, eye)), at = [x + (p.x * zoom) / aspect, high + p.y * zoom]; assert.ok(at.every((one) => one > 0.02 && one < 0.98), `${aspect} ${value} ${at}`); }
+    }
   }
-  for (let time = 0; time < 12; time += 0.05) {
-    const { goesIn, comesOut, swells, flares } = breathAt(time, 4);
-    assert.ok(!(goesIn >= 0 && comesOut >= 0) && goesIn <= 1 && comesOut <= 1);
-    if (swells > 0.95) assert.ok(goesIn < 0.1);
-    if (flares > 0.95) assert.ok(comesOut > 0.9 || comesOut < 0);
+});
+
+test("on its way round him the chakra passes behind and before him, and comes home", () => {
+  const at = (value: number) => chakraAt(lightAt({ value, lamp: 0 })).sun, way = Array.from({ length: 101 }, (_, i) => at(13 + i / 100)[2]);
+  assert.ok(Math.max(...way) > 0.85 && Math.min(...way) < 0.6);
+  for (const home of [at(13), at(14), at(TOLD)]) assert.ok(Math.abs(home[0]) < 1e-9 && Math.abs(home[1] - 0.86) < 1e-9 && Math.abs(home[2] - 0.56) < 1e-9);
+});
+
+test("while the wall comes to rest its own movement is taken back, so a slow visitor finds each of the ten in front of the lamp too", () => {
+  const well = { x: 1.0894, y: 1.2, z: -20 }, ring = chooseRing(well, 3, 0.4, 0.1), light = lightAt({ value: 4.5, lamp: 1 });
+  assert.ok(Math.abs(0.9 + wheelAt(1, ring, light, 0.9) - (0.4 + wheelAt(1, ring, light, 0.4))) < 1e-9);
+  assert.ok(Math.abs(-0.7 + riseAt(1, ring, 0.7) - (-0.1 + riseAt(1, ring, 0.1))) < 1e-9);
+  assert.equal(riseAt(0, ring, 0.7), 0);
+});
+
+test("on every visit his ten stand in the same places, in the wall", () => {
+  assert.deepEqual([...tenOn(0).map((stone) => LARGE_ROW[stone])], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  
+  for (const { aspect, tall, eye, wellX } of [
+    { aspect: 16 / 9, tall: 0.47, eye: { x: 0, y: 0.10, z: 2.35 }, wellX: 1.0894 }, { aspect: 390 / 844, tall: 0.75, eye: { x: 0, y: 0.06, z: 2.15 }, wellX: 1.0249 }]) {
+    const look: Look = { eye, tan: { x: tall * aspect, y: tall }, shift: (0.5 - eye.y) / (eye.z - 0.75) }; let first: number[] | undefined;
+    for (const [spin, high] of [[0, -20], [3, -20.7], [11, -23], [1, 40]]) {
+      const well = { x: wellX, y: 1.2, z: high }, { turn, turns, rises } = settleTen(9.6, 1.4, well, spin), settled = { ...well, z: high + rises }, stones = tenOn(turn);
+      assert.ok(Math.abs(turns) <= Math.PI + 1e-9 && Math.abs(climbOf(turn + 10, settled, spin + turns) - 9.6) < 1e-6);
+      const hearts = [...stones].sort((a, b) => a - b).map((stone) => toScreen(look, avatarAt(placeOf(stone, settled, spin + turns), settled, eye))).flatMap((p) => [p.x, p.y]);
+      first ??= hearts; hearts.forEach((value, i) => assert.ok(Math.abs(value - first![i]) < 1e-6));
+      stones.forEach((stone, avatar) => assert.equal((((LARGE_ROW[((stone % 20) + 20) % 20] + 3 * Math.floor(stone / 20)) % 10) + 10) % 10, avatar)); // the same count as in carvingAt()
+    }
   }
 });
 
@@ -213,11 +220,6 @@ test("leaves come to lie on his brows and lashes, never on his nama, and a gust 
   }
 });
 
-test("a visitor cannot pull a wire into his hands, and everywhere else the wires answer", () => {
-  for (const [x, y] of HANDS) assert.equal(gripAt(x, y), 0);
-  assert.equal(gripAt(0.8, 0.6), 1);
-});
-
 test("the scroll is heavy but never swings over its goal, at 30 and at 144 pictures in a second", () => {
   assert.ok(dampingRatio(WEIGHT) >= 1);
   const ends = [30, 144].map((rate) => {
@@ -235,9 +237,9 @@ test("the film is with the finger: a quarter of a second after a push most of th
 });
 
 test("the temple rises at the pace of the scroll, and stands still while he is joined with his ten", () => {
-  for (let vh = 80; vh < 1084; vh += 8) {
+  for (let vh = 80; vh < 1204; vh += 8) {
     const way = momentAt((vh + 8) / LONG).flow - momentAt(vh / LONG).flow;
-    assert.ok(way > (vh > 238 && vh < 1049 ? -1e-9 : 0.1) && way < 0.14, `at ${vh}: ${way}`);
+    assert.ok(way > (vh > 157 && vh < 1169 ? -1e-9 : 0.1) && way < 0.14, `at ${vh}: ${way}`);
   }
 });
 

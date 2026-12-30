@@ -2,6 +2,7 @@
 // His stone, his gold and the fire of the chakra are the same as in temple.ts, copied from there so that the laptop's film is never touched for a phone.
 // Left out: the smoke in the air, and most of the looks for the shadow that he throws on himself.
 import * as THREE from "three";
+import { ORBIT } from "../darshan";
 import { SUN } from "../niches";
 import { STATUE } from "../temple";
 import { fsMaterial, V } from "../vendor/arrow-post.js";
@@ -9,8 +10,8 @@ import { fsMaterial, V } from "../vendor/arrow-post.js";
 const HIM = /* glsl */ `
   in vec2 vUv; out vec4 o;
   uniform sampler2D uWall, uBody, uShape, uDeep, uChakra, uStains;
-  uniform vec3 uEye, uPort, uStruck; uniform vec2 uTan, uTwin;
-  uniform float uShift, uPixel, uPower, uTurn, uTime, uRun, uGrow, uStill, uDusk;
+  uniform vec3 uEye, uPort; uniform vec2 uTan, uTwin;
+  uniform float uShift, uPixel, uPower, uTurn, uTime, uRun, uGrow, uStill, uDusk, uDim; // uDim: how much of the light on him is left
   const vec3 DOOR = vec3(-1.5, 1.7, 2.9); const float uDry = 0.75, uFeather = 7.0, uRound = 3.9, uHot = 3.8;
   const float Z = ${STATUE.z.toFixed(3)};
   const vec3 FIRE = vec3(1.0, 0.50, 0.165); const float PI = 3.14159265;
@@ -18,7 +19,7 @@ const HIM = /* glsl */ `
   #define ASPECT (uTan.x / uTan.y)
   vec3 lookAt(vec2 at) { return vec3((at * 2.0 - 1.0) * uTan + vec2(-uEye.x / (uEye.z - Z), uShift), -1.0); } // wherever our eye goes, he stays in the middle
   vec2 onBody(vec2 p) { return vec2(p.x / ${STATUE.wide.toFixed(4)} + 0.478, p.y / 1.183 + 0.078); }
-  const vec3 SUN = vec3(0.0, ${SUN.y}, ${SUN.z});
+  ${ORBIT}
   // The ring as a few lights. Each one starts when the fire has come past it
   vec3 ringAt(float way) { float a = -2.4504 - way * 6.2831853 + uTurn; return SUN + vec3(cos(a), sin(a), 0.0) * ${(SUN.radius * 1.08).toFixed(4)} ; }
   float ringOn(float way) { return smoothstep(-0.03, 0.05, uRun - way) * (0.22 + 0.78 * uGrow); }
@@ -95,17 +96,16 @@ const HIM = /* glsl */ `
     vec2 out_ = p.xy - SUN.xy; float away2 = max(length(out_) - ${(SUN.radius * 0.9).toFixed(3)}, 0.0), way = fract((-2.4504 - atan(out_.y, out_.x) + uTurn) / 6.2831853);
     float edge = 1.0 - smoothstep(0.50, 0.985, textureLod(uBody, at, blur + 1.6).a), faces = clamp(dot(n.xy, normalize(-out_ + 0.0001)) * 0.9 + 0.32, 0.0, 1.2);
     float burns = mix(ringOn(way), 0.22 + 0.78 * uGrow, smoothstep(0.5, 1.0, uRun)) * smoothstep(0.0, 0.1, uRun) / (1.0 + 2.5 * away2 * away2) * mix(1.0, 0.10 + 0.85 * smoothstep(0.60, 0.77, at.y), uStill); // with his ten only his hair, neck and shoulders burn
-    light += uStruck.z * vec3(1.0, 0.46, 0.12) * (3.0 * edge + 1.2 * cut * (1.0 - smoothstep(0.55, 1.0, textureLod(uBody, at, blur + 4.0).a))) * exp(-dot(p.xy - uStruck.xy, p.xy - uStruck.xy) * 45.0);
     light += FIRE * burns * (vec3(1.0, 0.72, 0.5) * 0.7 * pow(edge, 2.2) * faces + vec3(1.0, 0.56, 0.28) * 5.4 * pow(edge, 2.2) * (1.0 - 0.7 * robe) + mirror * 0.9 * faces * pow(1.0 - clamp(n.z, 0.0, 1.0), 3.0) + vec3(1.0, 0.5, 0.2) * robe * 0.45 * cut * smoothstep(0.05, 0.28, abs(at.x - 0.47)));
     // His feet with their anklets are the ones of the picture too, and the robe is yellow silk
     float feet = 1.0 - smoothstep(0.185, 0.215, at.y); light = mix(light, (pow(paint, vec3(2.2)) * vec3(3.3, 1.55, 0.58) * (1.0 - 0.75 * edge) + vec3(0.012, 0.008, 0.005) + round_ * FIRE * 0.9) * uGrow, feet);
     light *= mix(vec3(1.0), vec3(1.75, 1.88, 1.15), robe * (1.0 - feet));
-    return vec4(light * there, there);
+    return vec4(light * uDim * there, there);
   }
 
   // The chakra stands behind him like the halo of a temple statue, and its rim burns
   vec4 halo(vec3 dir, vec3 from, float power, vec3 v) {
-    vec3 q = uEye + dir * (uEye.z - SUN.z); vec2 p = (q.xy - SUN.xy) / ${SUN.radius}; float r = length(p), px = fwidth(r), inside = 1.0 - smoothstep(1.16, 1.16 + px, r); vec2 dx = dFdx(p) * 0.435, dy = dFdy(p) * 0.435; vec4 seen = vec4(0.0);
+    vec3 facing = vec3(sin(uTilt), 0.0, cos(uTilt)), q = uEye + dir * (dot(SUN - uEye, facing) / min(dot(dir, facing), -0.05)); vec2 p = vec2(dot(q - SUN, vec3(facing.z, 0.0, -facing.x)), q.y - SUN.y) / ${SUN.radius}; float r = length(p), px = fwidth(r), inside = 1.0 - smoothstep(1.16, 1.16 + px, r); vec2 dx = dFdx(p) * 0.435, dy = dFdy(p) * 0.435; vec4 seen = vec4(0.0);
     if (r < 1.18) {
       float c = cos(uTurn), s = sin(uTurn); vec2 at = mat2(c, -s, s, c) * p * 0.435 + 0.5; vec4 cut = textureGrad(uChakra, at, dx, dy);
       float carved = dot(cut.rgb, vec3(0.3, 0.6, 0.1)); vec3 gold = vec3(1.0, 0.56, 0.18) * carved * carved, to = from - q; float away = dot(to, to);
@@ -115,7 +115,7 @@ const HIM = /* glsl */ `
       light += (vec3(1.0, 0.20, 0.018) * 0.9 * smoothstep(0.1, 0.6, carved) + vec3(1.0, 0.46, 0.10) * uHot * carved * carved * carved) * uGrow * hot * smoothstep(-0.05, 0.08, uRun - way) * (0.22 + 1.15 * smoothstep(0.35, 1.0, r));
       seen = vec4(light, cut.a) * inside;
     }
-    return seen;
+    return seen * vec4(vec3(uRing), 1.0) * uHere;
   }
 
   // The wall has fewer pixels than the screen. This way to mix them (Catmull-Rom) keeps its edges crisp
@@ -132,8 +132,8 @@ const HIM = /* glsl */ `
     // Through the pupils of his great eyes we see all of it, small, and the same in both
     vec2 see = (vUv - (abs(vUv.x - uTwin.x) < abs(vUv.x - uPort.x) ? uTwin : uPort.xy)) / uPort.z + 0.5;
     vec3 light = wallAt(vUv), dir = lookAt(see), from = DOOR, v = normalize(-dir), q = uEye + dir * (uEye.z - Z); float power = uPower;
-    vec4 ring = halo(dir, from, power, v); light = light * (1.0 - ring.a) + ring.rgb;
-    light += uStruck.z * vec3(1.0, 0.55, 0.20) * 1.6 / pow(1.0 + dot(q.xy - uStruck.xy, q.xy - uStruck.xy) * 420.0, 1.8); // where the stream has struck him
+    vec4 ring = halo(dir, from, power, v); bool isBefore = SUN.z > Z; // on its way round him the chakra passes before him too
+    light += trail(dir, false); if (!isBefore) light = light * (1.0 - ring.a) + ring.rgb;
     vec2 at = onBody(q.xy);
     // Only the cloth moves in the wind. His hands, his legs and his feet are stone and never bend
     vec4 cloth = textureLod(uBody, clamp(at, 0.0, 1.0), 4.5); float hang = (1.0 - smoothstep(0.25, 0.60, at.y)) * smoothstep(0.20, 0.30, at.y) * smoothstep(0.10, 0.30, (cloth.r - cloth.b) / (cloth.r + 0.03)) * smoothstep(0.02, 0.12, abs(at.x - 0.47)) * (1.0 - uStill), side = abs(at.x - 0.47);
@@ -141,14 +141,15 @@ const HIM = /* glsl */ `
     at.y += hang * side * 0.045 * sin(uTime * 1.1 + at.x * 17.0);
     at = mix(at, vec2(0.47, 0.70), 0.0045 * (1.0 - uStill) * sin(uTime * 1.05) * (1.0 - smoothstep(0.10, 0.30, length((at - vec2(0.47, 0.70)) * vec2(0.8, 1.6))))); // his chest
     float blur = max(0.0, log2(uPixel * (uEye.z - Z) / 1.183 * float(textureSize(uBody, 0).y)));
-    vec4 gold = him(at, vec3(q.xy, Z), v, from, power, blur);
-    o = vec4(min(light * (1.0 - gold.a) + gold.rgb, vec3(40.0)), 1.0);
+    vec4 gold = uHere > 0.0 ? him(at, vec3(q.xy, Z), v, from, power, blur) : vec4(0.0);
+    light = light * (1.0 - gold.a) + gold.rgb + trail(dir, true); if (isBefore) light = light * (1.0 - ring.a) + ring.rgb;
+    o = vec4(min(light, vec3(40.0)), 1.0);
   }`;
 
 export function createHim(textures: Record<"wall" | "body" | "shape" | "deep" | "chakra" | "stains", THREE.Texture | null>) {
   return fsMaterial(HIM, {
     uWall: V(textures.wall), uBody: V(textures.body), uShape: V(textures.shape), uDeep: V(textures.deep), uChakra: V(textures.chakra), uStains: V(textures.stains),
-    uEye: V(new THREE.Vector3()), uTan: V(new THREE.Vector2()), uShift: V(0), uPort: V(new THREE.Vector3(0.5, 0.5, 1)), uTwin: V(new THREE.Vector2(-9, 0)), uStruck: V(new THREE.Vector3()),
+    uEye: V(new THREE.Vector3()), uTan: V(new THREE.Vector2()), uShift: V(0), uPort: V(new THREE.Vector3(0.5, 0.5, 1)), uTwin: V(new THREE.Vector2(-9, 0)), uDim: V(1), uSun: V(new THREE.Vector3()), uOrbit: V(new THREE.Vector2()), uTilt: V(0), uRing: V(0), uHere: V(0),
     uPixel: V(0.001), uPower: V(0), uTurn: V(0), uTime: V(0), uRun: V(0), uGrow: V(0), uStill: V(0), uDusk: V(0),
   });
 }

@@ -2,36 +2,32 @@
 // The laptop has its own film in createFilm.ts and never loads this one. TempleFilm.tsx decides who gets which.
 // The picture has two parts. What we look at gets nearly every pixel of the screen, and only the wall behind it gets fewer when the phone is slow.
 import * as THREE from "three";
+import { asideAt, cameraAt, chakraAt, chooseRing, createStory, lampAt, lightAt, riseAt, wheelAt, type Ring } from "../darshan";
 import { createEye, ON_SCREEN } from "../eye";
 import { FACE } from "../faceLines";
 import { faceAt, heardAt, LONG, momentAt, openingAt, WHITE, type Moment } from "../film";
 import { placeGarden } from "../garden/place";
-import { avatarAt, backOf, FIGURES, settleTen, standsHome, SUN, tenOn, toScreen } from "../niches";
+import { SUN } from "../niches";
 import { fetchFile, NAMES, toGold, toHeights, toTexture, unpack } from "../pictures";
 import { pull } from "../spring";
-import { createStatues } from "../statues";
 import { prepareStones } from "../stone";
 import { STATUE } from "../temple";
 import { fsMaterial, NOISE, pass, Post, V } from "../vendor/arrow-post.js";
-import { createTurns, poseOf, smooth } from "../turns";
-import { HUB, ropeOf } from "../web";
-import { createWires } from "../wires";
 import type { LiteGarden } from "./garden";
 import { createHim } from "./him";
 import { createSharpness, LEAST_SHARP, MOST_SHARP } from "./sharpness";
 import { createWall, FOUND_PART, paintStains } from "./wall";
 
 // Where we stand and how much we see, the same as in createFilm.ts. A phone that is turned to its side sees the wide picture.
-// cameras: how large and how high he stands while the ten join him, and when he speaks
 const LOOKS = {
-  wide: { eye: { x: 0, y: 0.10, z: 2.35 }, tall: 0.47, row: -0.5, cameras: [[0.754, 0.452], [0.554, 0.592]] },
-  phone: { eye: { x: 0, y: 0.06, z: 2.15 }, tall: 0.75, row: 0.4, cameras: [[0.70, 0.492], [0.70, 0.617]] },
+  wide: { eye: { x: 0, y: 0.10, z: 2.35 }, tall: 0.47, row: -0.5 },
+  phone: { eye: { x: 0, y: 0.06, z: 2.15 }, tall: 0.75, row: 0.4 },
 };
 const WELL = { behind: 1.2, end: 15 }, RISE = 8.31;
 const PACES = [0, 0.5, 1, 2].map((kind) => { const n = Math.sin(kind * 12.9898 + 21 * 78.233) * 43758.5453; return 0.35 + 0.65 * (n - Math.floor(n)); }); // every kind of row turns at its own pace
-const SPEAKS = 600 / LONG, RING = 9.6, FIRST = 1.4; // where the ten stand on the wall
+const SPEAKS = 600 / LONG; // a place where the wall stands still
 const CAMERA = { mass: 1, stiffness: 40, damping: 13 };
-const SWAY = 0.045; // while the ten hold on to him the wall cannot turn round, so it sways a little, as an angle
+const SWAY = 0.045; // while he speaks the wall cannot turn round, so it sways a little, as an angle
 const CRISP = 1.4; // the picture has so many times more pixels in a line than the wall
 const FAST_ENOUGH = 12; // milliseconds for one picture while the film is loading
 const CLEAR = 0.4; // his face is taken from a slightly larger copy of the picture, so the drawing of his skin stays crisp
@@ -55,7 +51,7 @@ const LOOK = /* glsl */ `
     o = vec4(seen + (h1(ivec3(gl_FragCoord.xy, int(uFrame))) - 0.5) / 110.0 * step(0.004, seen.g), 1.0);
   }`;
 
-export type Options = { signal: AbortSignal; position: () => number; onPlace: (place: number) => void; onTooSlow: (where: string) => void };
+export type Options = { signal: AbortSignal; position: () => number; onPlace: (place: number, isSilent?: boolean) => void; onTooSlow: (where: string) => void };
 export type Lite = Awaited<ReturnType<typeof createLite>>;
 
 async function loadPictures() {
@@ -87,8 +83,7 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   eye.uniforms.uPage.value = page;
   eye.uniforms.uFocus.value = -CLEAR;
   const own = { body: toTexture(pictures.body), shape: toTexture(pictures.shape), chakra: toTexture(pictures.chakra), deep: toHeights(pictures.deep, gl.getExtension("OES_texture_float_linear") !== null) };
-  const him = createHim({ ...own, stains, wall: null }), wires = createWires(own.body, true), statues = createStatues(wires.shared, true), turns = createTurns();
-  wires.scene.add(statues.mesh);
+  const him = createHim({ ...own, stains, wall: null }), story = createStory();
   let wallPicture: THREE.WebGLRenderTarget | undefined, found: THREE.WebGLRenderTarget | undefined; // the wall, and the small picture with its depth and shadows
   const glow = new Post(), look = fsMaterial(LOOK, { uT: V(null), uGlow: V(null), uAspect: V(1), uDark: V(1), uFrame: V(0), uIsPage: V(0) });
 
@@ -126,66 +121,50 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     return { x: 0.5 + x / aspect, y: y - 0.27 * iris * (1 - THREE.MathUtils.smoothstep(iris, 0.45, 1.2)), zoom: Math.min(1, iris * 1.35), other: 0.5 + (x - (FACE.pupilX - FACE.otherX) * wide) / aspect };
   }
 
-  // The turn of the row with the ten stones is chosen when the temple goes dark, so on every visit the ten stand in the same places
-  let ring: ReturnType<typeof settleTen> | undefined;
-  const lookNow = () => { const u = wall.uniforms; return { eye: u.uEye.value, tan: u.uTan.value, shift: u.uShift.value, port: u.uPort.value }; };
+  // The turn of the wall is chosen when the temple goes dark, so on every visit each of the ten comes to the same place in front of the lamp
+  let ring: Ring | undefined;
+  const lookNow = () => { const u = wall.uniforms; return { eye: u.uEye.value, tan: u.uTan.value, shift: u.uShift.value }; };
 
   function moveTemple(now: Moment, port: ReturnType<typeof placeEye>, aspect: number) {
-    const u = wall.uniforms, h = him.uniforms, well = u.uWell.value, { time } = state, { eye: from, tall } = view;
-    u.uEye.value.set(from.x, from.y, from.z);
+    const u = wall.uniforms, h = him.uniforms, well = u.uWell.value, light = lightAt(story.state), { time } = state, { eye: from, tall } = view;
+    u.uEye.value.set(asideAt(light) * now.rise, from.y, from.z);
     u.uTan.value.set(tall * aspect, tall);
     u.uShift.value = (0.5 - from.y) / (from.z - STATUE.z);
     well.set(Math.PI / 2 - Math.atan2(SUN.y - from.y, from.z - SUN.z) - Math.atan2(WELL.behind, WELL.end), WELL.behind, view.row - now.flow * RISE - state.risen);
     const spin = now.spin + state.drift * 0.5;
-    if (now.settle <= 0 && !turns.isThere()) ring = undefined;
-    else ring ??= settleTen(RING, FIRST, { x: well.x, y: well.y, z: well.z - (momentAt(SPEAKS).flow - now.flow) * RISE }, (momentAt(SPEAKS).spin + state.drift * 0.5) * PACES[3]);
-    const wheel = now.settle * (ring?.turns ?? 0), sway = SWAY * now.lock * Math.sin(time * 0.35);
+    if (now.settle <= 0) ring = undefined;
+    else ring ??= chooseRing({ x: well.x, y: well.y, z: well.z - (momentAt(SPEAKS).flow - now.flow) * RISE }, (momentAt(SPEAKS).spin + state.drift * 0.5) * PACES[3], state.drift * 0.5 * PACES[3], state.risen);
+    const wheel = wheelAt(now.settle, ring, light, state.drift * 0.5 * PACES[3]) + story.state.revolve, sway = SWAY * now.lock * (1 - light.near) * Math.sin(time * 0.35);
     u.uSpins.value.set(PACES[0] * spin + wheel - 2 * sway, PACES[1] * spin + wheel + sway, PACES[2] * spin + wheel - 2 * sway, PACES[3] * spin + wheel + sway);
-    well.z += now.settle * (ring?.rises ?? 0);
+    well.z += riseAt(now.settle, ring, state.risen);
     const swing = state.turn * 1.4 + now.spin * 1.2;
     u.uSwing.value.set(Math.cos(swing), Math.sin(swing)).multiplyScalar(now.swing);
-    u.uGrow.value = now.grow * (1 + 0.05 * Math.sin(time * 1.05) + 0.25 * Math.min(1, state.kick) + 0.45 * wires.gift(turns.ten));
-    u.uGild.value = now.wake; u.uInto.value = now.into; u.uDusk.value = now.dusk; u.uTime.value = 16 + time;
+    u.uGrow.value = now.grow * (1 + 0.05 * Math.sin(time * 1.05) + 0.25 * Math.min(1, state.kick)) * (light.isHere ? light.glow : now.ember);
+    u.uGild.value = now.wake; u.uInto.value = now.into; u.uDusk.value = now.dusk * (1 - 0.38 * light.settled); u.uTime.value = 16 + time;
+    u.uFaint.value = light.faint; u.uWave.value = light.wave; u.uMolten.value.set(Math.round(light.turn), light.gold); u.uJump.value = light.front; u.uBlaze.value = light.blaze * (1 - THREE.MathUtils.smoothstep(now.taken, 0.45, 0.95));
+    if (ring && (light.isDark || story.state.hasJumped)) u.uOrder.value = ring.order; // the pictures only change places while nobody can see it
+    story.state.hasJumped = false;
+    if (ring) { const { lamp, pool } = lampAt(ring, light, story.state, time); u.uLamp.value.set(...lamp); u.uPool.value.set(...pool); } else u.uLamp.value.w = 0;
     if (now.rise > 0) {
-      const [zoom, high] = view.cameras[0].map((value, i) => value + (view.cameras[1][i] - value) * state.view.value);
-      port.zoom += (zoom - port.zoom) * now.rise; port.y += (high - port.y) * now.rise;
+      const { x, y, zoom } = cameraAt(aspect, state.view.value, ring, light, lookNow(), well);
+      port.x += (x - port.x) * now.rise; port.y += (y - port.y) * now.rise; port.zoom += (zoom - port.zoom) * now.rise;
     }
     u.uPort.value.set(port.x, port.y, port.zoom); u.uTwin.value.set(port.other, port.y);
     u.uPixel.value = (2 * tall) / wallPicture!.height / port.zoom;
 
+    const chakra = chakraAt(light);
+    u.uSun.value.set(...chakra.sun); h.uSun.value.set(...chakra.sun); h.uOrbit.value.set(...chakra.orbit); h.uTilt.value = chakra.tilt; h.uRing.value = light.ring; h.uHere.value = Number(light.isHere);
     for (const name of ["uEye", "uTan", "uPort", "uTwin"] as const) h[name].value.copy(u[name].value);
     for (const name of ["uShift", "uGrow", "uTime", "uDusk"] as const) h[name].value = u[name].value;
     h.uPixel.value = (2 * tall) / glow.hdr!.height / port.zoom;
-    h.uPower.value = 3.6 * (0.25 + 0.75 * Math.min(now.grow, 1)) * (1 - 0.35 * now.dusk);
-    h.uRun.value = now.run; h.uTurn.value = state.turn; h.uStill.value = now.lock;
+    h.uPower.value = 3.6 * (0.25 + 0.75 * Math.min(now.grow, 1)) * (1 - 0.35 * u.uDusk.value) * light.him;
+    h.uRun.value = light.run; h.uTurn.value = state.turn; h.uStill.value = now.lock; h.uDim.value = light.him;
   }
 
-  // Where each of the ten is in this picture. Nobody leaves his stone, only the streams move
-  function placeTen() {
-    const u = wall.uniforms, well = u.uWell.value, spin = u.uSpins.value.w, seen = lookNow(), first = ring?.turn ?? 0, isLoaded = statues.isLoaded(), { gold: gilded } = turns.state;
-    const hub = toScreen(seen, HUB); statues.lampAt(hub.x, hub.y);
-    const c = Math.cos(well.x), s = Math.sin(well.x);
-    let hush = 0;
-    const ropes = tenOn(first).map((stone, avatar) => {
-      const { gold, there, near, wakes } = poseOf(turns.ten[avatar]), heart = avatarAt(stone, well, spin, seen.eye), stand = standsHome(stone, FIGURES[avatar].shape, well, spin, seen), spark = wires.sparkOf(avatar);
-      statues.stand(avatar, stand, there, gilded, Math.max(1.5 * wakes, 0.5 * gold * (1 - near)) + spark, spark);
-      const x = heart.x - view.eye.x, y = heart.y - view.eye.y, z = heart.z - view.eye.z; // the wall counts everything in the well, see toWell()
-      u.uTen.value[avatar].set(x + view.eye.x, y * c - z * s, y * s + z * c + well.y, gold * (0.55 + 0.6 * spark));
-      u.uEmpty.value[(stone - first) / 2] = isLoaded ? there : 0;
-      hush = Math.max(hush, gold);
-      return ropeOf(seen, backOf(stand, avatar), stand.near);
-    });
-    u.uFirst.value = first; u.uHush.value = 0.15 * hush;
-    u.uJump.value = gilded; u.uBlaze.value = smooth(0, 0.12, gilded) * (1 - smooth(0.45, 0.95, momentAt(state.place).taken));
-    him.uniforms.uStruck.value.set(0, 0.80, wires.struck());
-    return ropes;
-  }
-
-  function moveTen(step: number) {
-    const now = momentAt(state.place), heard = momentAt(heardAt(state.place, turns.isJoined()));
-    turns.step(step, now.wires, now.taken, !statues.isLoaded() || now.taken > 0 || now.settle < 0.5);
+  function tell(step: number) {
+    const now = momentAt(state.place), heard = momentAt(heardAt(state.place, story.isTold()));
+    story.step(now.ten, step, now.taken > 0 || now.settle < 0.5, performance.now() - hand.at < 1500 ? (hand.x * size.high) / size.wide : undefined);
     pull(state.view, now.taken > 0 ? now.view : heard.view, step, CAMERA);
-    if (turns.isThere() || wires.struck() > 0.01) wires.move(step, lookNow(), { x: (hand.x * size.high) / size.wide, y: hand.y, isThere: performance.now() - hand.at < 900 }, turns.ten);
   }
 
   function draw() {
@@ -199,12 +178,9 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     if (now.day >= 1) return finish(now, garden?.page.texture ?? page); // his eye and the glow are gone, only the page is left
     if (now.lids >= 0.01) {
       moveTemple(now, port, aspect);
-      const isJoined = turns.isThere(), ropes = isJoined ? placeTen() : [];
-      if (!isJoined) wall.uniforms.uHush.value = wall.uniforms.uBlaze.value = him.uniforms.uStruck.value.z = 0;
       pass(renderer, wall.find, found!);
       pass(renderer, wall.paint, wallPicture!);
       pass(renderer, him, glow.hdr!);
-      if (isJoined) wires.draw(renderer, glow.hdr!, lookNow(), ropes, turns.ten, { time, heat: Math.min(1, state.kick * 0.3) + 1.5 * now.taken });
     } else { renderer.setRenderTarget(glow.hdr!); renderer.clear(); }
     if (now.dive < 1) pass(renderer, eye, glow.hdr!);
     glow.bloom(renderer);
@@ -226,14 +202,14 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     request = requestAnimationFrame(onFrame);
     const passed = Math.max(0, now - last), step = Math.min(passed / 1000, 0.1); last = now;
     // The wall always turns by itself, and the scroll only makes it faster. So it never stops under a slow finger
-    const speed = step ? Math.abs(state.place - before) / step : 0, turned = step * (0.2 + Math.min(speed * 18, 1.6) + state.kick), free = 1 - momentAt(state.place).lock;
+    const speed = step ? Math.abs(state.place - before) / step : 0, turned = step * (0.2 + Math.min(speed * 18, 1.6) + state.kick + 5 * lightAt(story.state).whirl), free = 1 - momentAt(state.place).lock;
     state.time += step; state.turn += turned; state.drift += turned * free; state.risen += step * 0.05 * free;
     state.kick *= Math.exp(-step * 1.3);
-    moveTen(step);
+    tell(step);
     const { day, leaves } = momentAt(state.place);
     if (day > 0) garden?.move(step, leaves, state.time);
     draw();
-    onPlace(heardAt(state.place, turns.isJoined()));
+    onPlace(heardAt(state.place, story.isTold()), story.isSilent());
     const next = watch(passed);
     if (next === 0) return onTooSlow(`at ${Math.round(state.place * LONG)}, ${Math.round(passed)} ms`);
     if (next !== ratio) { ratio = next; resize(); draw(); }
@@ -244,7 +220,7 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     request = requestAnimationFrame(onFrame);
   }
 
-  // A finger over the streams bends them, at the end it moves the leaves on the trees, and a tap plucks them and pushes the chakra
+  // A finger draws the lamp to itself, at the end it moves the leaves on the trees, and a tap pushes the chakra
   function onHand(event: TouchEvent) {
     const { clientX, clientY } = event.touches[0], x = clientX / size.high, y = 1 - clientY / size.high, now = performance.now(), passed = (now - hand.at) / 1000, isMoving = passed > 0 && passed < 0.2;
     if (momentAt(state.place).trees > 0) garden?.blow(clientX / size.wide, y, isMoving ? (x - hand.x) / passed : 0, isMoving ? (y - hand.y) / passed : 0);
@@ -253,7 +229,6 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   function onTap(event: Event) {
     if (event.target instanceof Element && event.target.closest("button, a")) return;
     state.kick = Math.min(4, state.kick + 2.5);
-    if (turns.isThere()) wires.pluck();
   }
   area.addEventListener("touchmove", onHand, { signal, passive: true });
   area.addEventListener("click", onTap, { signal });
@@ -267,8 +242,8 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     resize();
   }
   const waiting = new THREE.Scene();
-  for (const material of [wall.find, wall.paint, him, eye, look, glow.down, glow.up, statues.pack]) waiting.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
-  await Promise.all([renderer.compileAsync(waiting, new THREE.Camera()), renderer.compileAsync(wires.scene, wires.camera)]);
+  for (const material of [wall.find, wall.paint, him, eye, look, glow.down, glow.up]) waiting.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+  await renderer.compileAsync(waiting, new THREE.Camera());
   if (signal.aborted) giveUp("The page does not want the film any more.");
   if (renderer.info.programs?.some(({ program }) => !gl.getProgramParameter(program as WebGLProgram, gl.LINK_STATUS))) giveUp("This phone cannot build the film.");
   for (const texture of [...Object.values(face), ...Object.values(own)]) { renderer.initTexture(texture); await new Promise(requestAnimationFrame); }
@@ -278,7 +253,7 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   const pixel = new Uint8Array(4);
   function timeAt(vh: number) {
     state.place = vh / LONG; state.position = state.place;
-    turns.set(momentAt(state.place).wires, momentAt(state.place).taken); wires.move(0.001, lookNow(), { x: 0, y: 0, isThere: false }, turns.ten);
+    story.set(momentAt(state.place).ten);
     draw(); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel); // the first one also prepares things
     // The best of three counts: a phone that is still busy with loading would look slower than it is
     return Math.min(...[1, 2, 3].map(() => {
@@ -288,19 +263,19 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
       return (performance.now() - began) / 2;
     }));
   }
-  // The heaviest places: his face, the way into his eye, the temple, and all ten with the golden wall. A slower phone begins with fewer pixels, so it never has to stutter first
-  for (const vh of [20, 110, 215, 900]) {
+  // The heaviest places: his face, the way into his eye, the temple, one avatar in the light of the lamp, and all ten with the golden wall. A slower phone begins with fewer pixels, so it never has to stutter first
+  for (const vh of [20, 110, 417, 850, 1020]) {
     while (timeAt(vh) > FAST_ENOUGH && ratio > LEAST_SHARP) { ratio = Math.max(LEAST_SHARP, ratio * 0.85); resize(); await new Promise(requestAnimationFrame); }
     if (signal.aborted) giveUp("The page does not want the film any more.");
   }
   watch = createSharpness(ratio, most);
 
-  function startHere() { goTo(position()); const { wires: comes, taken, view } = momentAt(state.place); turns.set(comes, taken); state.view.value = view; }
-  // The pictures of the ten come after the film has begun, one by one, in moments without a scroll. But nobody waits for ever
+  function startHere() { goTo(position()); const { ten, view } = momentAt(state.place); story.set(ten); state.view.value = view; }
+  // The garden is prepared in moments without a scroll. But nobody waits for ever
   let scrolled = 0;
   const rests = async (most = 12) => { for (let i = 0; i < most && performance.now() - scrolled < 250; i++) await new Promise((done) => setTimeout(done, 100)); };
   addEventListener("scroll", () => { scrolled = performance.now(); }, { signal, passive: true });
-  // The largest file. It is fetched at once, but unpacked only after the ten. A quick visitor sees his face on the wall first, and then the trees
+  // The largest file. A quick visitor sees his face on the wall first, and then the trees
   const fetchGarden = async () => { const [{ createLiteGarden }, { loadGarden }] = await Promise.all([import("./garden"), import("../garden/shared")]); return { createLiteGarden, files: await loadGarden(true) }; };
   async function plantGarden(coming: ReturnType<typeof fetchGarden>) {
     const { createLiteGarden, files } = await coming;
@@ -320,11 +295,11 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   }
   const watcher = new ResizeObserver(() => { if (canvas.clientWidth !== size.wide || canvas.clientHeight !== size.high) { resize(); draw(); wake(); } });
   return {
-    state, draw, wake, wires,
+    state, draw, wake, story,
     start() {
       startHere(); draw(); onPlace(state.place); watcher.observe(canvas); wake();
       const coming = fetchGarden(); coming.catch(() => {}); // a missing file is reported by plantGarden
-      statues.load(renderer, signal, rests).catch((error) => console.error("The ten could not be loaded.", error)).then(() => plantGarden(coming)).catch((error) => console.error("The trees could not be drawn.", error));
+      plantGarden(coming).catch((error) => console.error("The trees could not be drawn.", error));
     },
     dispose() { cancelAnimationFrame(request); watcher.disconnect(); renderer.dispose(); renderer.forceContextLoss(); }, // gives everything on the graphics card back at once
   };
