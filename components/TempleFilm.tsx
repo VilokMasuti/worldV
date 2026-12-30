@@ -23,8 +23,8 @@ const DESCRIPTION =
 const STILLS = [1, 2, 3, 4, 5, 6, 7, 8];
 const PATIENCE = 20000; // milliseconds. On a slow line the row of pictures is shown until the film is there
 const MOST_ROUNDS = 3; // a phone without enough memory would lose the canvas again and again
-// The film can be shown in four ways: drawn live, as a recording for phones and slow computers, or as a row of still pictures.
-// "lite" is the lighter live film for phones. It is not finished, so only an address with ?live shows it
+// The film can be shown in four ways: drawn live, drawn live in a lighter version for phones and tablets ("lite"), as a recording for slow computers and
+// for phones that cannot draw it, or as a row of still pictures
 type Way = "live" | "lite" | "recorded" | "stills";
 
 const APPEARS = { initial: { opacity: 0, scale: 0.6 }, animate: { opacity: 1, scale: 1 }, exit: { opacity: 0, scale: 0.6 }, transition: { type: "spring", stiffness: 260, damping: 26 } } as const;
@@ -145,9 +145,8 @@ export function TempleFilm() {
       const [{ createRecorded, canPlay }, { createScroll }] = await Promise.all([import("@/lib/temple/recorded"), import("@/lib/temple/scroll")]);
       if (signal.aborted) return;
       if (!isForPictures) scroll = createScroll(area, canvas, () => film?.wake()); // at once, so the name answers while the film is still loading
-      // No phone can draw the temple live, but its video chip shows the recording without effort
-      const wantsLite = isSmall && !isOldCard && new URLSearchParams(location.search).has("live");
-      wayRef.current ??= wantsLite ? "lite" : isSmall && canPlay() && !isForPictures ? "recorded" : "live";
+      const isPhone = !isOldCard && matchMedia("(pointer: coarse)").matches; // a slow laptop gets the recording, its video chip shows it without effort
+      wayRef.current ??= isPhone && !isForPictures ? "lite" : isSmall && canPlay() && !isForPictures ? "recorded" : "live";
       if (wayRef.current === "lite") {
         const { createLite } = await import("@/lib/temple/lite/createLite");
         if (signal.aborted) return;

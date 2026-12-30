@@ -106,7 +106,7 @@ function createBark({ bark, barkDepth }: GardenFiles, shared: Shared) {
 }
 
 export function createTree(files: GardenFiles, shared: Shared, isSmall: boolean) {
-  const share = isSmall ? 0.35 : 0.8, layers = isSmall ? 1 : 2, wood = createWood(files, shared), crown = createLeaves(files, shared, "tree", share);
+  const share = isSmall ? 0.22 : 0.8, layers = isSmall ? 1 : 2, wood = createWood(files, shared), crown = createLeaves(files, shared, "tree", share);
   const group = new THREE.Group().add(wood, createBark(files, shared), crown, createLeaves(files, shared, "fallen", share));
   for (let fill = 1; fill <= layers; fill++) group.add(createLeaves(files, shared, "tree", share, fill));
   return { group, casters: [wood, crown], middle: TREE };

@@ -1,10 +1,12 @@
-// The film drawn live on a phone: his face, his eyes, the turning wall inside them, Krishna before his chakra, and the ten who join him. The trees come later.
-// The laptop has its own film in createFilm.ts and never loads this one. The page opens it with ?live, see TempleFilm.tsx.
+// The film drawn live on a phone: his face, his eyes, the turning wall inside them, Krishna before his chakra, the ten who join him, and the white wall with the two maples.
+// The laptop has its own film in createFilm.ts and never loads this one. TempleFilm.tsx decides who gets which.
 // The picture has two parts. What we look at gets nearly every pixel of the screen, and only the wall behind it gets fewer when the phone is slow.
 import * as THREE from "three";
 import { createEye } from "../eye";
 import { FACE } from "../faceLines";
-import { faceAt, heardAt, LONG, momentAt, openingAt, type Moment } from "../film";
+import { faceAt, heardAt, LONG, momentAt, openingAt, WHITE, type Moment } from "../film";
+import type { Garden } from "../garden/garden";
+import { placeGarden } from "../garden/place";
 import { avatarAt, backOf, FIGURES, settleTen, standsHome, SUN, tenOn, toScreen } from "../niches";
 import { fetchFile, NAMES, toGold, toHeights, toTexture, unpack } from "../pictures";
 import { pull } from "../spring";
@@ -17,13 +19,18 @@ import { HUB, ropeOf } from "../web";
 import { createWires } from "../wires";
 import { createHim } from "./him";
 import { createSharpness, LEAST_SHARP, MOST_SHARP } from "./sharpness";
-import { createWall, paintStains } from "./wall";
+import { createWall, FOUND_PART, paintStains } from "./wall";
 
-// Where we stand and how much we see, the same as on the laptop when its window is as narrow as a phone
-const EYE = { x: 0, y: 0.06, z: 2.15 }, TALL = 0.75, WELL = { behind: 1.2, row: 0.4, end: 15 }, RISE = 8.31;
+// Where we stand and how much we see, the same as in createFilm.ts. A phone that is turned to its side sees the wide picture.
+// cameras: how large and how high he stands while the ten join him, and when he speaks
+const LOOKS = {
+  wide: { eye: { x: 0, y: 0.10, z: 2.35 }, tall: 0.47, row: -0.5, cameras: [[0.754, 0.452], [0.554, 0.592]] },
+  phone: { eye: { x: 0, y: 0.06, z: 2.15 }, tall: 0.75, row: 0.4, cameras: [[0.70, 0.492], [0.70, 0.617]] },
+};
+const WELL = { behind: 1.2, end: 15 }, RISE = 8.31;
 const PACES = [0, 0.5, 1, 2].map((kind) => { const n = Math.sin(kind * 12.9898 + 21 * 78.233) * 43758.5453; return 0.35 + 0.65 * (n - Math.floor(n)); }); // every kind of row turns at its own pace
 const SPEAKS = 600 / LONG, RING = 9.6, FIRST = 1.4; // where the ten stand on the wall
-const CAMERAS = [[0.70, 0.492], [0.70, 0.617]], CAMERA = { mass: 1, stiffness: 40, damping: 13 }; // how large and how high he stands while the ten join him, and when he speaks
+const CAMERA = { mass: 1, stiffness: 40, damping: 13 };
 const SWAY = 0.045; // while the ten hold on to him the wall cannot turn round, so it sways a little, as an angle
 const CRISP = 1.4; // the picture has so many times more pixels in a line than the wall
 const FAST_ENOUGH = 12; // milliseconds for one picture while the film is loading
@@ -51,9 +58,10 @@ export type Options = { signal: AbortSignal; position: () => number; onPlace: (p
 export type Lite = Awaited<ReturnType<typeof createLite>>;
 
 async function loadPictures() {
+  const half = ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4 ? "-small" : ""; // an old phone has no room for the 4K pictures of his face
   const picture = async (name: string, isPremultiplied = false) => unpack(await fetchFile(name), isPremultiplied);
   const [open, closed, relief, body, shape, deep, chakra, walls, gold] = await Promise.all([
-    picture("face-open.webp"), picture("face-closed.webp"), picture("face-relief.webp"), // the large ones, 3840 x 2160
+    picture(`face-open${half}.webp`), picture(`face-closed${half}.webp`), picture("face-relief.webp"),
     picture("krishna.webp", true), picture("krishna-shape.webp"), picture("krishna-depth-split.png"), picture("chakra-silver.webp", true),
     Promise.all([...NAMES, "plain"].map(async (name) => { const file = await fetchFile(`wall-${name}-small.webp`); return () => unpack(file); })), // each one is only unpacked when it is its turn
     Promise.all(NAMES.map((name) => picture(`gold-${name}.png`))),
@@ -68,43 +76,49 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   if (signal.aborted) giveUp("The page does not want the film any more.");
   renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
   renderer.autoClear = false;
-  const gl = renderer.getContext();
+  const gl = renderer.getContext() as WebGL2RenderingContext;
   if (!["EXT_color_buffer_float", "EXT_color_buffer_half_float"].map((name) => gl.getExtension(name)).some(Boolean)) giveUp("This phone cannot draw into pictures with full light.");
 
-  const stains = paintStains(renderer), wall = createWall({ stones: await prepareStones(renderer, pictures.walls, true), golden: toGold(pictures.gold), stains });
+  const stains = paintStains(renderer), wall = createWall({ stones: await prepareStones(renderer, pictures.walls, true, true), golden: toGold(pictures.gold), stains });
   const face = { open: toTexture(pictures.open), closed: toTexture(pictures.closed), relief: toTexture(pictures.relief) }, eye = createEye(face);
-  const page = new THREE.DataTexture(new Uint8Array([248, 246, 241, 255]), 1, 1); page.needsUpdate = true; // the white page at the end
+  const page = new THREE.DataTexture(new Uint8Array([248, 246, 241, 255]), 1, 1); page.needsUpdate = true; // the white page, until the garden is there
+  let garden: Garden | undefined;
   eye.uniforms.uPage.value = page;
   eye.uniforms.uFocus.value = -CLEAR;
   const own = { body: toTexture(pictures.body), shape: toTexture(pictures.shape), chakra: toTexture(pictures.chakra), deep: toHeights(pictures.deep, gl.getExtension("OES_texture_float_linear") !== null) };
   const him = createHim({ ...own, stains, wall: null }), wires = createWires(own.body, true), statues = createStatues(wires.shared, true), turns = createTurns();
   wires.scene.add(statues.mesh);
-  let wallPicture: THREE.WebGLRenderTarget | undefined;
+  let wallPicture: THREE.WebGLRenderTarget | undefined, found: THREE.WebGLRenderTarget | undefined; // the wall, and the small picture with its depth and shadows
   const glow = new Post(), look = fsMaterial(LOOK, { uT: V(null), uGlow: V(null), uAspect: V(1), uDark: V(1), uFrame: V(0) });
 
   const state = { position: 0, place: 0, time: 0, turn: 0, drift: 0, risen: 0, view: { value: 0, speed: 0 }, kick: 0, frame: 0 }, size = { wide: 0, high: 0 }, hand = { x: 0, y: 0, at: -9999 }; // the hand in screen heights, from the lower left corner
   const most = Math.min(devicePixelRatio, MOST_SHARP);
-  let ratio = most; // of the wall
+  let ratio = most, view = LOOKS.phone; // ratio: of the wall
 
   function resize() {
     if (canvas.clientWidth === 0 || canvas.clientHeight === 0) return;
     size.wide = canvas.clientWidth; size.high = canvas.clientHeight;
     const crisp = Math.min(most, ratio * CRISP), wide = Math.round(size.wide * crisp), high = Math.round(size.high * crisp), flat = { type: THREE.HalfFloatType, depthBuffer: false };
     renderer.setSize(wide, high, false);
-    for (const target of [glow.hdr, wallPicture, ...glow.mips]) target?.dispose();
+    for (const target of [glow.hdr, wallPicture, found, ...glow.mips]) target?.dispose();
     wallPicture = new THREE.WebGLRenderTarget(Math.round(size.wide * ratio), Math.round(size.high * ratio), flat);
+    found = new THREE.WebGLRenderTarget(Math.ceil(wallPicture.width / FOUND_PART), Math.ceil(wallPicture.height / FOUND_PART), flat);
+    wall.paint.uniforms.uFound.value = found.texture;
     him.uniforms.uWall.value = wallPicture.texture;
     canvas.dataset.wall = ratio.toFixed(2); // for the readout in Why.tsx
     glow.hdr = new THREE.WebGLRenderTarget(wide, high, flat);
     glow.mips = [4, 8, 16, 32, 64].map((part) => new THREE.WebGLRenderTarget(Math.ceil(wide / part), Math.ceil(high / part), flat)); // the glow is soft, so small pictures are enough
     eye.uniforms.uSize.value.set(size.wide / size.high, high);
     look.uniforms.uAspect.value = size.wide / size.high;
+    view = size.wide / size.high < 0.8 ? LOOKS.phone : LOOKS.wide;
+    garden?.resize(size.wide / size.high, wide, high);
   }
 
-  // His great eye: the iris grows from its place in the face until it is larger than the screen. Gives back where the temple is seen through it
-  function placeEye(dive: number, aspect: number) {
-    const near = faceAt(aspect), largest = (1.3 + 0.4 * aspect) / near.wide / FACE.iris, wide = near.wide * largest ** dive, share = Math.min(1, dive / 0.36), middle = share * share * (3 - 2 * share);
-    const x = (FACE.pupilX - near.x) * near.wide * (1 - middle), y = near.high + ((FACE.pupilY - FACE.y) * near.wide / FACE.shape) * (1 - middle) + (0.5 - near.high) * middle, iris = FACE.iris * wide;
+  // His great eye: the iris grows from its place in the face until it is larger than the screen. At the end (back) his face goes to its place on the wall. Gives back where the temple is seen through it
+  function placeEye(dive: number, aspect: number, back: number) {
+    const near = faceAt(aspect), { face: home } = placeGarden(aspect), wideNow = near.wide * (home.wide / near.wide) ** back, middleX = near.x + (FACE.x - near.x) * back, high = near.high + (home.y - near.high) * back;
+    const largest = (1.3 + 0.4 * aspect) / wideNow / FACE.iris, wide = wideNow * largest ** dive, share = Math.min(1, dive / (aspect < 0.8 ? 0.36 : 0.32)), middle = share * share * (3 - 2 * share);
+    const x = (FACE.pupilX - middleX) * wideNow * (1 - middle), y = high + ((FACE.pupilY - FACE.y) * wideNow / FACE.shape) * (1 - middle) + (0.5 - high) * middle, iris = FACE.iris * wide;
     eye.uniforms.uPlace.value.set(x, y, iris, wide);
     if (dive >= 1) return { x: 0.5, y: 0.5, zoom: 1, other: -9 };
     return { x: 0.5 + x / aspect, y: y - 0.27 * iris * (1 - THREE.MathUtils.smoothstep(iris, 0.45, 1.2)), zoom: Math.min(1, iris * 1.35), other: 0.5 + (x - (FACE.pupilX - FACE.otherX) * wide) / aspect };
@@ -115,11 +129,11 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   const lookNow = () => { const u = wall.uniforms; return { eye: u.uEye.value, tan: u.uTan.value, shift: u.uShift.value, port: u.uPort.value }; };
 
   function moveTemple(now: Moment, port: ReturnType<typeof placeEye>, aspect: number) {
-    const u = wall.uniforms, h = him.uniforms, well = u.uWell.value as THREE.Vector3, { time } = state;
-    u.uEye.value.set(EYE.x, EYE.y, EYE.z);
-    u.uTan.value.set(TALL * aspect, TALL);
-    u.uShift.value = (0.5 - EYE.y) / (EYE.z - STATUE.z);
-    well.set(Math.PI / 2 - Math.atan2(SUN.y - EYE.y, EYE.z - SUN.z) - Math.atan2(WELL.behind, WELL.end), WELL.behind, WELL.row - now.flow * RISE - state.risen);
+    const u = wall.uniforms, h = him.uniforms, well = u.uWell.value, { time } = state, { eye: from, tall } = view;
+    u.uEye.value.set(from.x, from.y, from.z);
+    u.uTan.value.set(tall * aspect, tall);
+    u.uShift.value = (0.5 - from.y) / (from.z - STATUE.z);
+    well.set(Math.PI / 2 - Math.atan2(SUN.y - from.y, from.z - SUN.z) - Math.atan2(WELL.behind, WELL.end), WELL.behind, view.row - now.flow * RISE - state.risen);
     const spin = now.spin + state.drift * 0.5;
     if (now.settle <= 0 && !turns.isThere()) ring = undefined;
     else ring ??= settleTen(RING, FIRST, { x: well.x, y: well.y, z: well.z - (momentAt(SPEAKS).flow - now.flow) * RISE }, (momentAt(SPEAKS).spin + state.drift * 0.5) * PACES[3]);
@@ -131,15 +145,15 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     u.uGrow.value = now.grow * (1 + 0.05 * Math.sin(time * 1.05) + 0.25 * Math.min(1, state.kick) + 0.45 * wires.gift(turns.ten));
     u.uGild.value = now.wake; u.uInto.value = now.into; u.uDusk.value = now.dusk; u.uTime.value = 16 + time;
     if (now.rise > 0) {
-      const [zoom, high] = CAMERAS[0].map((value, i) => value + (CAMERAS[1][i] - value) * state.view.value);
+      const [zoom, high] = view.cameras[0].map((value, i) => value + (view.cameras[1][i] - value) * state.view.value);
       port.zoom += (zoom - port.zoom) * now.rise; port.y += (high - port.y) * now.rise;
     }
     u.uPort.value.set(port.x, port.y, port.zoom); u.uTwin.value.set(port.other, port.y);
-    u.uPixel.value = (2 * TALL) / wallPicture!.height / port.zoom;
+    u.uPixel.value = (2 * tall) / wallPicture!.height / port.zoom;
 
-    for (const name of ["uEye", "uTan", "uPort", "uTwin"]) h[name].value.copy(u[name].value);
-    for (const name of ["uShift", "uGrow", "uTime", "uDusk"]) h[name].value = u[name].value;
-    h.uPixel.value = (2 * TALL) / glow.hdr!.height / port.zoom;
+    for (const name of ["uEye", "uTan", "uPort", "uTwin"] as const) h[name].value.copy(u[name].value);
+    for (const name of ["uShift", "uGrow", "uTime", "uDusk"] as const) h[name].value = u[name].value;
+    h.uPixel.value = (2 * tall) / glow.hdr!.height / port.zoom;
     h.uPower.value = 3.6 * (0.25 + 0.75 * Math.min(now.grow, 1)) * (1 - 0.35 * now.dusk);
     h.uRun.value = now.run; h.uTurn.value = state.turn; h.uStill.value = now.lock;
   }
@@ -153,8 +167,8 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     const ropes = tenOn(first).map((stone, avatar) => {
       const { gold, there, near, wakes } = poseOf(turns.ten[avatar]), heart = avatarAt(stone, well, spin, seen.eye), stand = standsHome(stone, FIGURES[avatar].shape, well, spin, seen), spark = wires.sparkOf(avatar);
       statues.stand(avatar, stand, there, gilded, Math.max(1.5 * wakes, 0.5 * gold * (1 - near)) + spark, spark);
-      const x = heart.x - EYE.x, y = heart.y - EYE.y, z = heart.z - EYE.z; // the wall counts everything in the well, see toWell()
-      u.uTen.value[avatar].set(x + EYE.x, y * c - z * s, y * s + z * c + well.y, gold * (0.55 + 0.6 * spark));
+      const x = heart.x - view.eye.x, y = heart.y - view.eye.y, z = heart.z - view.eye.z; // the wall counts everything in the well, see toWell()
+      u.uTen.value[avatar].set(x + view.eye.x, y * c - z * s, y * s + z * c + well.y, gold * (0.55 + 0.6 * spark));
       u.uEmpty.value[(stone - first) / 2] = isLoaded ? there : 0;
       hush = Math.max(hush, gold);
       return ropeOf(seen, backOf(stand, avatar), stand.near);
@@ -173,21 +187,24 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   }
 
   function draw() {
-    const now = momentAt(state.place), aspect = size.wide / size.high, { lit } = openingAt(state.position), { time } = state, e = eye.uniforms, port = placeEye(now.dive, aspect);
+    const now = momentAt(state.place), aspect = size.wide / size.high, { lit } = openingAt(state.position), { time } = state, e = eye.uniforms, port = placeEye(now.dive, aspect, now.back);
     e.uTilak.value = lit;
     e.uKindle.value = now.kindle * lit * (1 + 0.06 * Math.sin(time * 1.05));
     e.uFace.value = now.face; e.uGaze.value = now.gaze; e.uDive.value = now.dive; e.uTime.value = time; e.uDay.value = now.day;
     e.uLids.value = Math.max(now.lids, now.day > 0 ? 0 : 0.24 * THREE.MathUtils.smoothstep(time, 1.2, 3.4) * THREE.MathUtils.smoothstep(lit, 0.75, 1)); // he sleeps until his tilak burns, then he begins to wake up
+    if (now.day > 0) garden?.draw(renderer, now, time);
+    e.uPage.value = garden?.page.texture ?? page;
     if (now.lids >= 0.01) {
       moveTemple(now, port, aspect);
       const isJoined = turns.isThere(), ropes = isJoined ? placeTen() : [];
       if (!isJoined) wall.uniforms.uHush.value = wall.uniforms.uBlaze.value = him.uniforms.uStruck.value.z = 0;
-      pass(renderer, wall, wallPicture!);
+      pass(renderer, wall.find, found!);
+      pass(renderer, wall.paint, wallPicture!);
       pass(renderer, him, glow.hdr!);
       if (isJoined) wires.draw(renderer, glow.hdr!, lookNow(), ropes, turns.ten, { time, heat: Math.min(1, state.kick * 0.3) + 1.5 * now.taken });
     } else { renderer.setRenderTarget(glow.hdr!); renderer.clear(); }
     if (now.dive < 1) pass(renderer, eye, glow.hdr!);
-    glow.bloom(renderer);
+    if (now.day < 1) glow.bloom(renderer); // nothing glows on the white wall
     look.uniforms.uT.value = glow.hdr!.texture; look.uniforms.uGlow.value = glow.mips[0].texture;
     look.uniforms.uDark.value = 1 - now.day; look.uniforms.uFrame.value = state.frame++ % 64;
     pass(renderer, look, null);
@@ -207,6 +224,8 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     state.time += step; state.turn += turned; state.drift += turned * free; state.risen += step * 0.05 * free;
     state.kick *= Math.exp(-step * 1.3);
     moveTen(step);
+    const { day, leaves } = momentAt(state.place);
+    if (day > 0) garden?.move(step, leaves, state.time);
     draw();
     onPlace(heardAt(state.place, turns.isJoined()));
     const next = watch(passed);
@@ -219,10 +238,11 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     request = requestAnimationFrame(onFrame);
   }
 
-  // A finger over the streams bends them, and a tap plucks them and pushes the chakra
+  // A finger over the streams bends them, at the end it moves the leaves on the trees, and a tap plucks them and pushes the chakra
   function onHand(event: TouchEvent) {
-    const { clientX, clientY } = event.touches[0];
-    Object.assign(hand, { x: clientX / size.high, y: 1 - clientY / size.high, at: performance.now() });
+    const { clientX, clientY } = event.touches[0], x = clientX / size.high, y = 1 - clientY / size.high, now = performance.now(), passed = (now - hand.at) / 1000, isMoving = passed > 0 && passed < 0.2;
+    if (momentAt(state.place).trees > 0) garden?.blow(clientX / size.wide, y, isMoving ? (x - hand.x) / passed : 0, isMoving ? (y - hand.y) / passed : 0);
+    Object.assign(hand, { x, y, at: now });
   }
   function onTap(event: Event) {
     if (event.target instanceof Element && event.target.closest("button, a")) return;
@@ -241,7 +261,7 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
     resize();
   }
   const waiting = new THREE.Scene();
-  for (const material of [wall, him, eye, look, glow.down, glow.up, statues.pack]) waiting.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
+  for (const material of [wall.find, wall.paint, him, eye, look, glow.down, glow.up, statues.pack]) waiting.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), material));
   await Promise.all([renderer.compileAsync(waiting, new THREE.Camera()), renderer.compileAsync(wires.scene, wires.camera)]);
   if (signal.aborted) giveUp("The page does not want the film any more.");
   if (renderer.info.programs?.some(({ program }) => !gl.getProgramParameter(program as WebGLProgram, gl.LINK_STATUS))) giveUp("This phone cannot build the film.");
@@ -269,17 +289,45 @@ export async function createLite(canvas: HTMLCanvasElement, area: HTMLElement, {
   }
   watch = createSharpness(ratio, most);
 
+  // Only for the readout in Why.tsx: what each part costs on this phone, in milliseconds
+  function timeParts(parts: Record<string, () => void>) {
+    const costs = Object.entries(parts).map(([name, work]) => {
+      const run = (times: number) => { const began = performance.now(); for (let i = 0; i < times; i++) work(); renderer.setRenderTarget(glow.mips[4]); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.HALF_FLOAT, new Uint16Array(4)); return performance.now() - began; };
+      run(1);
+      return `${name} ${Math.min(...[1, 2, 3].map(() => (run(10) - run(2)) / 8)).toFixed(1)}`;
+    });
+    canvas.dataset.costs = `${canvas.dataset.costs ?? ""} ${costs.join(", ")}`.trim();
+  }
+  const isWatched = new URLSearchParams(location.search).has("why");
+  if (isWatched) timeParts({ find: () => pass(renderer, wall.find, found!), wall: () => pass(renderer, wall.paint, wallPicture!), him: () => pass(renderer, him, glow.hdr!), eye: () => pass(renderer, eye, glow.hdr!), glow: () => glow.bloom(renderer), look: () => pass(renderer, look, null) });
+
   function startHere() { goTo(position()); const { wires: comes, taken, view } = momentAt(state.place); turns.set(comes, taken); state.view.value = view; }
   // The pictures of the ten come after the film has begun, one by one, in moments without a scroll. But nobody waits for ever
   let scrolled = 0;
   const rests = async () => { for (let i = 0; i < 12 && performance.now() - scrolled < 250; i++) await new Promise((done) => setTimeout(done, 100)); };
   addEventListener("scroll", () => { scrolled = performance.now(); }, { signal, passive: true });
+  // The trees are far away and the largest file, so they come last. Until then the end is a white page
+  async function plantGarden() {
+    const [{ createGarden }, { loadGarden }] = await Promise.all([import("../garden/garden"), import("../garden/shared")]), files = await loadGarden(true);
+    if (signal.aborted) return;
+    const made = createGarden(files, true, eye.uniforms.uPlace), fit = () => made.resize(size.wide / size.high, canvas.width, canvas.height);
+    waiting.clear(); waiting.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), made.material));
+    await Promise.all([renderer.compileAsync(waiting, new THREE.Camera()), ...made.scenes.map(([what, camera]) => renderer.compileAsync(what, camera))]);
+    if (signal.aborted) return;
+    fit();
+    // The first time costs the most, so each thing gets a moment of its own in which nobody scrolls
+    const steps = [...[files.maple, files.trunk, files.twig, files.bark, files.barkDepth, files.skin, files.form].map((picture) => () => renderer.initTexture(picture)), () => made.draw(renderer, momentAt(WHITE), 0), () => made.draw(renderer, momentAt(1), 0)];
+    for (const step of steps) { await rests(); if (signal.aborted) return; step(); await new Promise((done) => setTimeout(done, 40)); }
+    fit(); // the phone may have been turned meanwhile
+    garden = made;
+    if (isWatched) timeParts({ page: () => made.draw(renderer, momentAt(WHITE), 0), trees: () => made.draw(renderer, momentAt(1), 0) });
+  }
   const watcher = new ResizeObserver(() => { if (canvas.clientWidth !== size.wide || canvas.clientHeight !== size.high) { resize(); draw(); wake(); } });
   return {
     state, draw, wake, wires,
     start() {
       startHere(); draw(); onPlace(state.place); watcher.observe(canvas); wake();
-      statues.load(renderer, signal, rests).catch((error) => console.error("The ten could not be loaded.", error));
+      statues.load(renderer, signal, rests).catch((error) => console.error("The ten could not be loaded.", error)).then(plantGarden).catch((error) => console.error("The trees could not be drawn.", error));
     },
     dispose() { cancelAnimationFrame(request); watcher.disconnect(); renderer.dispose(); renderer.forceContextLoss(); }, // gives everything on the graphics card back at once
   };

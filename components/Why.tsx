@@ -26,6 +26,7 @@ export function Why() {
       setReport([
         `showing: ${shown}${video ? ` (${video})` : ""}`,
         `drawn: ${film?.width}x${film?.height} pixels, ${((film?.width ?? 0) / innerWidth).toFixed(2)} for one CSS pixel${film?.dataset.wall ? `, wall ${film.dataset.wall}` : ""}`,
+        `cost in ms: ${film?.dataset.costs ?? "not measured"}`,
         `smoothness: ${pictures} pictures a second, longest stop ${Math.round(longest)} ms`,
         `phone: ${screen.width}x${screen.height} x${devicePixelRatio.toFixed(2)}, memory ${deviceMemory ?? "?"}, ${navigator.userAgent.match(/Chrome\/\d+/)?.[0] ?? "not Chrome"}`,
         `less motion: ${matchMedia("(prefers-reduced-motion: reduce)").matches}, data saver: ${connection?.saveData ?? false}, line: ${connection?.effectiveType ?? "?"}`,
