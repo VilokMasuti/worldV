@@ -4,16 +4,10 @@ import { LONG } from "./film.ts";
 
 type Index = { wide: number; high: number; from: number; step: number; film: number; group: number; file: number; sizes: number[] };
 const FOLDER = "/krishna/recorded/", TAIL_PACE = 24; // pictures in a second, for the leaves that go on falling at the end
-const CODEC = "avc1.640028", SHARP = "avc1.640033"; // H.264, which every phone has a chip for
+const CODEC = "avc1.640028"; // H.264 level 4.0, which every phone has a chip for
 const isSupported = async (config: VideoDecoderConfig) => (await VideoDecoder.isConfigSupported(config).catch(() => undefined))?.supported ?? false;
 const isTall = (canvas: HTMLCanvasElement) => canvas.clientWidth / canvas.clientHeight < 0.8;
 
-// A phone with much memory and a strong video chip gets the recording that has as many pixels as its screen
-async function chooseName(canvas: HTMLCanvasElement) {
-  if (!isTall(canvas)) return "wide";
-  const { deviceMemory = 8 } = navigator as { deviceMemory?: number };
-  return deviceMemory >= 8 && canvas.clientWidth * devicePixelRatio > 950 && (await isSupported({ codec: SHARP, codedWidth: 1080, codedHeight: 2272, hardwareAcceleration: "prefer-hardware" })) ? "sharp" : "tall";
-}
 const HELD = 3; // pictures on the graphics card: the one we see, the one we mix it with, and one more for the way back
 const MOST_ON_THE_WAY = 8, PATIENCE = 150; // pictures inside the video chip, and milliseconds until we ask it to hand over what it still holds
 const MOST_WIDE = 1440; // pixels of the canvas. The recording has no more detail than that
@@ -47,12 +41,13 @@ void main() { vec2 at = (vUv - 0.5) * uPart + 0.5; at.y = 1.0 - at.y; vec3 seen 
 type Options = { signal: AbortSignal; position: () => number; onPlace: (place: number) => void; onTurned: () => void; onBroken: () => void };
 
 export async function createRecorded(canvas: HTMLCanvasElement, { signal, position, onPlace, onTurned, onBroken }: Options) {
-  const name = await chooseName(canvas), wasTall = isTall(canvas);
+  // A phone held upright gets "tall", 912 x 1920. A larger one did not play on every phone
+  const wasTall = isTall(canvas), name = wasTall ? "tall" : "wide";
   const answer = await fetch(`${FOLDER}${name}.json`, { signal });
   if (!answer.ok) throw new Error(`${name}.json: ${answer.status}`);
   const index: Index = await answer.json(), { wide, high, film, group, file } = index;
   // The video chip first, and only without one the processor
-  const configs = (["prefer-hardware", "no-preference"] as const).map((hardwareAcceleration): VideoDecoderConfig => ({ codec: name === "sharp" ? SHARP : CODEC, codedWidth: wide, codedHeight: high, optimizeForLatency: true, hardwareAcceleration }));
+  const configs = (["prefer-hardware", "no-preference"] as const).map((hardwareAcceleration): VideoDecoderConfig => ({ codec: CODEC, codedWidth: wide, codedHeight: high, optimizeForLatency: true, hardwareAcceleration }));
   const config = (await isSupported(configs[0])) ? configs[0] : configs[1], { sizes } = index, count = sizes.length;
   const starts: number[] = []; // where each picture begins inside its file
   sizes.forEach((_, i) => starts.push(i % file === 0 ? 0 : starts[i - 1] + sizes[i - 1]));

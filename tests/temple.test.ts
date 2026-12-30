@@ -305,7 +305,7 @@ test("a resting finger sees one whole picture of the recording, never two on top
 });
 
 test("every picture of the recording is there, in groups that begin with a whole picture", () => {
-  for (const name of ["tall", "sharp", "wide"]) {
+  for (const name of ["tall", "wide"]) {
     const folder = new URL("../public/krishna/recorded/", import.meta.url), index = JSON.parse(readFileSync(new URL(`${name}.json`, folder), "utf8"));
     assert.equal(frameAt(1, index), index.film - 1);
     assert.ok(index.film === (LONG - index.from) / index.step + 1 && index.file % index.group === 0, "the film has another length now, so it has to be recorded again");
